@@ -977,7 +977,7 @@
       $$('input[name="selector"]').forEach((r) => r.addEventListener('change', updateTotal));
       updateTotal();
 
-      // "Confirm & Pay" → validate billing first, then go to payment-method page
+      // "Continue to Payment" → validate billing first, then go to payment-method page
       $$('a[href="checkout-payment.html"]').forEach((btn) => {
         btn.addEventListener('click', (e) => {
           e.preventDefault();
@@ -1042,7 +1042,17 @@
         text('#invoiceNumber', order.invoice_number || ('Order #' + orderId));
         text('#invoiceOrderNo', '#' + orderId);
         text('#invoiceTotal', money(order.total));
-        text('#invoicePaymentMethod', order.payment_method ? '· paid with ' + String(order.payment_method).replace('-', ' ') : '');
+        /* cod-success-copy:start */
+        // COD orders are unpaid at checkout: the heading must say the order
+        // was placed, and the total must read "pay on delivery" — never
+        // "Payment successful" / "paid with cash" for an unpaid order.
+        // Bank orders keep the paid wording. GA4 purchase tracking is
+        // untouched: it fires from the order API success, not from this text.
+        const isCashOnDelivery = String(order.payment_method || '').toLowerCase() === 'cash';
+        const successHeading = document.getElementById('paymentSuccessHeading');
+        if (successHeading) successHeading.textContent = isCashOnDelivery ? 'Order placed successfully' : 'Payment successful';
+        text('#invoicePaymentMethod', order.payment_method ? (isCashOnDelivery ? '· pay on delivery' : '· paid with ' + String(order.payment_method).replace('-', ' ')) : '');
+        /* cod-success-copy:end */
 
         const downloadedKey = 'invoice_downloaded_' + orderId;
         if (sessionStorage.getItem(downloadedKey)) {

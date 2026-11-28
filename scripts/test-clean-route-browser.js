@@ -102,7 +102,7 @@ const { start } = require('../server');
     await page.locator('#billPhone').fill('0771234567');
     await page.locator('#billAddress').fill('Disposable browser test address, Colombo');
     await page.waitForFunction(() => document.querySelector('input[name="selector"]')?.value === 'standard');
-    await page.getByRole('link', { name: 'Confirm & Pay' }).click();
+    await page.getByRole('link', { name: 'Continue to Payment' }).click();
     await page.waitForURL('**/checkout-payment');
     await page.locator('a.cash').click();
     await page.waitForURL('**/checkout-cash');

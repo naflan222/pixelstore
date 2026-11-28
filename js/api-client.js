@@ -89,6 +89,34 @@
     } catch (_) { /* Never block the page for tracking. */ }
   }
 
+  /* whatsapp-click-tracking:start */
+  // WhatsApp click tracking (GA4): one delegated listener for every wa.me
+  // link on the site — product "Order on WhatsApp" buttons, footer social
+  // link, rental "Book on WhatsApp" buttons, policy-page links, and any
+  // future floating WhatsApp button. Sends only a fixed link-location
+  // label; never sends the WhatsApp message text, a phone number, a
+  // product name, or any customer information.
+  function trackWhatsAppClick(link) {
+    if (!link) return;
+    let linkLocation = 'other';
+    if (link.classList.contains('btn-whatsapp')) linkLocation = 'product_button';
+    else if (link.classList.contains('btn-rental-book')) linkLocation = 'rental_button';
+    else if (link.closest('footer, .site-footer-main, #footerNav')) linkLocation = 'footer';
+    else if (link.closest('.floating-whatsapp, .whatsapp-float, [data-whatsapp-float]')) linkLocation = 'floating_button';
+    try {
+      if (typeof window.gtag === 'function') window.gtag('event', 'whatsapp_click', { link_location: linkLocation });
+    } catch (_) { /* Analytics must never interrupt shopping. */ }
+  }
+  function initWhatsAppClickTracking() {
+    if (window.__pixelhouseWhatsAppTracking) return;
+    window.__pixelhouseWhatsAppTracking = true;
+    document.addEventListener('click', (event) => {
+      const link = event.target && event.target.closest ? event.target.closest('a[href*="wa.me/"]') : null;
+      if (link) trackWhatsAppClick(link);
+    });
+  }
+  /* whatsapp-click-tracking:end */
+
   function updateStockProgress(container, product) {
     const progressBar = $('.progress-bar', container);
     const progressTitle = $('.progress-title, .mb-1', container);
@@ -1892,6 +1920,7 @@
     ensureStoreFooter();
     wirePromotions().catch(() => {});
     flushPendingEcommerce();
+    initWhatsAppClickTracking();
     startHomepageRatingSync();
 
     // Start catalog and product requests immediately instead of waiting for

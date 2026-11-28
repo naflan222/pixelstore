@@ -219,7 +219,6 @@
     const slug = escapeHtml(p.slug);
     const productUrl = productUrlFor(p);
     const badge = p.badge ? '<span class="badge rounded-pill badge-warning">' + escapeHtml(p.badge) + '</span>' : '';
-    const old = p.old_price ? '<span>' + money(p.old_price) + '</span>' : '';
     const outOfStock = p.stock != null && p.stock <= 0;
     const stockBadge = outOfStock ? '<span class="badge rounded-pill badge-danger" style="position:absolute;top:8px;left:8px;">Out of Stock</span>' : '';
     const rating = productRatingHTML(p);
@@ -233,7 +232,7 @@
             (outOfStock ? stockBadge : badge) +
             '<a class="product-thumbnail d-block" href="' + productUrl + '"><img class="mb-2" ' + pictureAttributes(p.image) + ' alt="' + name + '" loading="lazy" decoding="async"></a>' +
             '<a class="product-title" href="' + productUrl + '">' + name + '</a>' +
-            '<p class="sale-price">' + money(p.price) + old + '</p>' +
+            '<p class="sale-price">' + money(p.price) + '</p>' +
             rating +
             addBtn +
           '</div>' +
@@ -1328,7 +1327,7 @@
       if (liveProduct) trackEcommerce('view_item', ga4SingleItemPayload(liveProduct));
       if (liveProduct) {
         const price = $('.p-title-price .sale-price');
-        if (price) price.innerHTML = money(liveProduct.price) + (liveProduct.old_price ? '<span>' + money(liveProduct.old_price) + '</span>' : '');
+        if (price) price.innerHTML = money(liveProduct.price);
       }
       if (isDynamicProduct && liveProduct) {
         const salePanel = $('.flash-sale-panel');
@@ -1338,7 +1337,7 @@
         const description = $('.p-specification .container p');
         const slides = $('.product-slides');
         if (title) title.textContent = liveProduct.name;
-        if (price) price.innerHTML = money(liveProduct.price) + (liveProduct.old_price ? '<span>' + money(liveProduct.old_price) + '</span>' : '');
+        if (price) price.innerHTML = money(liveProduct.price);
         if (description) description.textContent = liveProduct.description || 'Contact PixelHouse for more product details.';
         if (slides) {
           const carousel = window.jQuery ? window.jQuery(slides) : null;
@@ -1463,8 +1462,7 @@
       const percent = Math.min(100, stock);
       return '<div class="card flash-sale-card"><div class="card-body"><a href="' + escapeHtml(productUrlFor(product)) + '">' +
         '<img ' + pictureAttributes(product.image || 'img/product/1.webp') + ' alt="' + escapeHtml(product.name) + '" loading="lazy" decoding="async">' +
-        '<span class="product-title">' + escapeHtml(product.name) + '</span><p class="sale-price">' + money(product.price) +
-        (product.old_price ? '<span class="real-price">' + money(product.old_price) + '</span>' : '') + '</p>' +
+        '<span class="product-title">' + escapeHtml(product.name) + '</span><p class="sale-price">' + money(product.price) + '</p>' +
         '<div class="progress"><div class="progress-bar bg-warning" role="progressbar" style="width:' + percent + '%" aria-valuenow="' + percent +
         '" aria-valuemin="0" aria-valuemax="100" aria-label="Product availability" aria-valuetext="' + (stock > 0 ? 'In stock' : 'Out of stock') + '"></div></div></a></div></div>';
     }
@@ -1472,7 +1470,7 @@
       const featured = variant === 'featured_products';
       const url = productUrlFor(product);
       const image = '<div class="product-thumbnail-side"><a class="product-thumbnail d-block" href="' + url + '"><img ' + pictureAttributes(product.image || 'img/product/1.webp', featured ? undefined : '80px') + ' alt="' + escapeHtml(product.name) + '" loading="lazy" decoding="async"></a></div>';
-      const description = '<div class="product-description"><a class="product-title d-block" href="' + url + '">' + escapeHtml(product.name) + '</a><p class="sale-price">' + money(product.price) + (product.old_price ? '<span>' + money(product.old_price) + '</span>' : '') + '</p></div>';
+      const description = '<div class="product-description"><a class="product-title d-block" href="' + url + '">' + escapeHtml(product.name) + '</a><p class="sale-price">' + money(product.price) + '</p></div>';
       return '<div class="' + (featured ? 'col-4' : 'col-12') + '"><div class="card ' + (featured ? 'featured-product-card' : 'horizontal-product-card') + '"><div class="' + (featured ? 'card-body' : 'd-flex align-items-center') + '">' + (featured ? '<span class="badge badge-warning custom-badge"><i class="ti ti-star-filled"></i></span>' : '') + image + description + '</div></div></div>';
     }
     let markup = productCardHTML(product).replace(' catalog-product-card', '');

@@ -97,14 +97,17 @@ test('GoPro and DJI accessory categories explain the products and keep crawlable
     const source = read(filename);
     const result = enhanceHtml(source, filename);
     assert.ok(result.includes('<title>' + title + '</title>'), filename + ': SEO title');
-    assert.ok(result.includes('<h1 class="h5 mb-2" id="accessory-guide-title">' + heading + '</h1>'), filename + ': visible category heading');
-    const guidePosition = source.indexOf('data-category-guide');
-    const paginationPosition = source.indexOf('</nav>');
-    assert.ok(filename === 'catagory.html' ? guidePosition < paginationPosition : guidePosition > paginationPosition,
-      filename + ': guide sits in the intended position relative to pagination');
+    if (filename === 'osmocat.html') {
+      assert.ok(result.includes('<h1 class="h5 mb-2" id="accessory-guide-title">' + heading + '</h1>'));
+      assert.ok(source.indexOf('data-category-guide') > source.indexOf('</nav>'));
+    } else {
+      assert.ok(source.includes(filename === 'catagory.html' ? '<h6>GoPro Accessories</h6>' : '<h6>Products</h6>'));
+      assert.doesNotMatch(result, /data-category-guide|Can I pay cash on delivery/);
+      assert.ok(result.includes('<h1 class="visually-hidden">' + heading + '</h1>'));
+    }
     assert.doesNotMatch(source, /Need a camera instead|Looking for other options|More GoPro Accessories in Sri Lanka/);
     assert.equal((result.match(/<h1\b/g) || []).length, 1, filename + ': one main heading');
-    assert.ok(result.includes('href="' + related + '"'), filename + ': related category');
+    if (filename === 'osmocat.html') assert.ok(result.includes('href="' + related + '"'), filename + ': related category');
     assert.ok(result.includes('href="' + product + '"'), filename + ': product link');
     assert.ok(result.includes('rel="canonical" href="https://pixelhouse.lk' + (FILE_PATHS[filename] || '/' + filename) + '"'), filename + ': canonical');
     assert.ok(result.includes('data-catalog-category='), filename + ': existing catalog remains functional');
@@ -577,8 +580,10 @@ test('priority products show catalog price and stock with matching structured da
     const product = { slug, name: 'Catalog name', price: 4567, stock: 0, status: 'active', image: '/img/test.png' };
     const result = enhanceHtml(read(file), file, product, url);
     assert.equal((result.match(/<h1\b/g) || []).length, 1);
-    assert.match(result, /data-product-buying-title/);
-    assert.match(result, /class="sale-price mb-0 lh-1">Rs\. 4,567<\/p><p class="small mb-0" data-product-buying-stock>Out of stock/);
+    assert.match(result, /data-product-seo-title/);
+    assert.match(result, /class="sale-price mb-0 lh-1">Rs\. 4,567\.00<\/p>/);
+    assert.match(result, /aria-valuetext="Out of stock"/);
+    assert.doesNotMatch(result, /data-product-buying-title|aria-label="Breadcrumb"/);
     assert.doesNotMatch(result, /45 m waterproof|Rated for depths up to 60 meters/);
     const graph = JSON.parse(result.match(/data-seo-managed="true">([^<]+)<\/script>/)[1])['@graph'];
     const schemaProduct = graph.find(item => item['@type'] === 'Product');
@@ -587,6 +592,37 @@ test('priority products show catalog price and stock with matching structured da
     assert.equal(schemaProduct.offers.availability, 'https://schema.org/OutOfStock');
     assert.equal(schemaProduct.offers.url, url);
     assert.equal(schemaProduct.brand, undefined);
-    assert.equal(graph.find(item => item['@type'] === 'BreadcrumbList').itemListElement[2].item, url);
+    assert.equal(graph.some(item => item['@type'] === 'BreadcrumbList'), false);
+  }
+});
+
+test('GoPro pagination and sitemap follow the live catalog beyond the two templates', async () => {
+  const app = express();
+  let pages = 4;
+  const goProPages = async () => pages;
+  app.get('/gopro-accessories', createHtmlHandler({ rootDir: root, goProPages }));
+  app.get('/sitemap.xml', createSitemapHandler({ rootDir: root, goProPages }));
+  const server = app.listen(0);
+  await new Promise(resolve => server.on('listening', resolve));
+  const base = 'http://127.0.0.1:' + server.address().port;
+  try {
+    for (const page of [2, 3, 4]) {
+      const response = await fetch(base + '/gopro-accessories?page=' + page, { redirect: 'manual' });
+      assert.equal(response.status, 200);
+      const html = await response.text();
+      assert.ok(html.includes('data-storefront-page="gpproducts2.html"'));
+      assert.ok(html.includes('rel="canonical" href="https://pixelhouse.lk/gopro-accessories?page=' + page + '"'));
+    }
+    const redirect = await fetch(base + '/gopro-accessories?page=99&camera_min=100', { redirect: 'manual' });
+    assert.equal(redirect.status, 301);
+    assert.equal(redirect.headers.get('location'), '/gopro-accessories?page=4&camera_min=100');
+    const sitemap = await (await fetch(base + '/sitemap.xml')).text();
+    for (const page of [2, 3, 4]) assert.ok(sitemap.includes('/gopro-accessories?page=' + page + '</loc>'));
+    pages = 1;
+    const shrunk = await fetch(base + '/gopro-accessories?page=2', { redirect: 'manual' });
+    assert.equal(shrunk.headers.get('location'), '/gopro-accessories');
+    assert.doesNotMatch(await (await fetch(base + '/sitemap.xml')).text(), /gopro-accessories\?page=/);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
   }
 });

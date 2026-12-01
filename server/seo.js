@@ -136,8 +136,8 @@ const INDEXABLE_PAGES = [
   ...PRODUCT_PAGES,
 ];
 
-// Last real page of each static category template, from the templates'
-// own pagination (catagory/gpproducts2 = 2 pages; 360accesories/osmocat = 1).
+// Static templates supply a fallback when no live GoPro page count is injected.
+// The other two accessory categories retain their existing bounds.
 // /products is different: its snapshot renders the clamped page, so it keeps
 // the canonical-clamp behaviour from PR #106 instead of redirecting.
 const CATEGORY_MAX_PAGE = {
@@ -335,16 +335,6 @@ function buildSchema(meta, canonical, filename, catalogProduct = null) {
     if (catalogProduct && catalogProduct.mpn) productSchema.mpn = String(catalogProduct.mpn);
     if (catalogProduct && catalogProduct.gtin) productSchema.gtin = String(catalogProduct.gtin);
     graph.push(productSchema);
-    if (meta.buyingCopy) {
-      graph.push({
-        '@type': 'BreadcrumbList',
-        itemListElement: [
-          { '@type': 'ListItem', position: 1, name: 'Home', item: `${SITE_URL}/` },
-          { '@type': 'ListItem', position: 2, name: 'GoPro Accessories', item: `${SITE_URL}/gopro-accessories` },
-          { '@type': 'ListItem', position: 3, name: meta.heading, item: canonical },
-        ],
-      });
-    }
   }
 
   return JSON.stringify({ '@context': 'https://schema.org', '@graph': graph })
@@ -417,9 +407,7 @@ function enhanceHtml(html, filename, catalogProduct = null, canonicalOverride = 
   }
   const buyingCopy = catalogProduct && Object.hasOwn(goproBuyingPages.products, catalogProduct.slug)
     ? goproBuyingPages.products[catalogProduct.slug] : null;
-  if (meta.product && buyingCopy) {
-    Object.assign(meta, { title: buyingCopy.title, description: buyingCopy.description, heading: buyingCopy.heading, buyingCopy });
-  }
+  if (meta.product && buyingCopy) Object.assign(meta, buyingCopy);
   const canonical = canonicalFor(filename, canonicalOverride);
   const isIndexable = INDEXABLE_SET.has(filename) || Boolean(canonicalOverride && catalogProduct);
   const image = meta.product ? meta.product.image : DEFAULT_IMAGE;
@@ -453,10 +441,10 @@ function enhanceHtml(html, filename, catalogProduct = null, canonicalOverride = 
     `    <script data-ga4-managed="true">window.dataLayer = window.dataLayer || []; function gtag(){dataLayer.push(arguments);} gtag('js', new Date()); gtag('config', '${GA4_MEASUREMENT_ID}');</script>`,
   ].join('\n');
 
-  if (meta.buyingCopy) output = goproBuyingPages.renderProductDetails(output, buyingCopy, catalogProduct, escapeHtml);
+  if (meta.product && buyingCopy) output = goproBuyingPages.renderCatalogPriceAndStock(output, catalogProduct, escapeHtml);
 
   output = output.replace(/style\.css\?v=[^"']+/g, 'style.css?v=20261123.1');
-  output = output.replace(/js\/api-client\.js\?v=[^"']+/g, 'js/api-client.js?v=20261202.1');
+  output = output.replace(/js\/api-client\.js\?v=[^"']+/g, 'js/api-client.js?v=20261202.2');
   if (!output.includes('/css/promotions.css?')) output = output.replace(/<\/head>/i, '    <link rel="stylesheet" href="/css/promotions.css?v=20261115.1">\n</head>');
   output = output.replace(/<\/head>/i, `${seoTags}\n  </head>`);
 
@@ -618,14 +606,14 @@ function routeHtml(html, filename, product, products, current) {
   }));
 }
 
-function createHtmlHandler({ rootDir, productLookup = null, productUrlLookup = null, productRoutes = null, catalogList = null, promotionList = null }) {
+function createHtmlHandler({ rootDir, productLookup = null, productUrlLookup = null, productRoutes = null, catalogList = null, promotionList = null, goProPages = null }) {
   return async function serveSeoHtml(req, res, next) {
     try {
-      // Category pages are static templates, so unlike /products they cannot
-      // render an out-of-range page: ?page=99 serves the page-1 template
-      // while self-canonicalizing as ?page=99. Send crawlers and visitors
-      // to the last real page instead, in one 301 hop.
-      const maxCategoryPage = CATEGORY_MAX_PAGE[req.path];
+      // The GoPro grid can outgrow its two presentation templates. Use the
+      // live catalog count so a valid Next link never redirects backwards.
+      const isGoProCategory = req.path === '/gopro-accessories';
+      const maxCategoryPage = isGoProCategory && goProPages
+        ? await goProPages() : CATEGORY_MAX_PAGE[req.path];
       const requestedPage = Number(req.query.page);
       if (maxCategoryPage && Number.isSafeInteger(requestedPage) && requestedPage > maxCategoryPage) {
         const params = new URL(req.originalUrl || req.url, SITE_URL).searchParams;
@@ -654,7 +642,7 @@ function createHtmlHandler({ rootDir, productLookup = null, productUrlLookup = n
       if (readableSlug && !catalogProduct) return res.status(404).type('html').send('<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Product unavailable | PixelHouse</title><h1>Product unavailable</h1><a href="/products">Browse products</a></html>');
       const filename = readableSlug ? (staticProductFilenameForSlug(rootDir, catalogProduct.slug) || 'single-product.html')
         : req.path === '/' ? 'home.html'
-        : req.path === '/gopro-accessories' && Number(req.query.page) === 2 ? 'gpproducts2.html'
+        : isGoProCategory && Number.isSafeInteger(requestedPage) && requestedPage > 1 && requestedPage <= maxCategoryPage ? 'gpproducts2.html'
         : ROUTE_FILES[req.path] || path.basename(req.path);
       if (!/^(?:admin\/)?[A-Za-z0-9][A-Za-z0-9._-]*\.html$/.test(filename)) return next();
       const filePath = path.join(rootDir, filename);
@@ -695,11 +683,6 @@ function createHtmlHandler({ rootDir, productLookup = null, productUrlLookup = n
         ? SITE_URL + req.path + (paginatedRoute && Number.isSafeInteger(canonicalPage) && canonicalPage > 1 ? '?page=' + canonicalPage : '') : null;
       const canonicalOverride = productPath(catalogProduct) ? SITE_URL + productPath(catalogProduct) : routeCanonical || (dynamicSlug && catalogProduct ? SITE_URL + '/single-product.html?product=' + encodeURIComponent(dynamicSlug) : null);
       let pageHtml = snapshot ? snapshot.html : html;
-      if (filename === 'catagory.html' && catalogList) {
-        const comparison = goproBuyingPages.renderCategoryComparison(await catalogList(), escapeHtml);
-        if (comparison) pageHtml = pageHtml.replace('<!-- GoPro buying comparison -->',
-          '<ul class="list-group list-group-flush mb-2">' + comparison + '</ul>');
-      }
       if (filename === 'promotions.html' && promotionList) pageHtml = require('./promotion-view').renderPromotionList(pageHtml, await promotionList());
       const enriched = enhanceHtml(pageHtml, filename, catalogProduct, canonicalOverride);
       // Customer pages are never cached; public catalog HTML must revalidate.
@@ -727,16 +710,22 @@ function xmlEscape(value) {
     .replace(/'/g, '&apos;');
 }
 
-function createSitemapHandler({ rootDir, productList = null }) {
+function createSitemapHandler({ rootDir, productList = null, goProPages = null }) {
   return async function serveSitemap(req, res) {
     const products = productList ? await productList() : null;
+    const goProPageCount = goProPages ? await goProPages() : null;
     const urls = INDEXABLE_PAGES
-      .filter((filename) => fs.existsSync(path.join(rootDir, filename)) && !(products && PRODUCT_PAGES.includes(filename)))
+      .filter((filename) => fs.existsSync(path.join(rootDir, filename)) && !(products && PRODUCT_PAGES.includes(filename))
+        && !(goProPageCount !== null && filename === 'gpproducts2.html'))
       .map((filename) => {
         const stat = fs.statSync(path.join(rootDir, filename));
         const lastmod = stat.mtime.toISOString().slice(0, 10);
         return `  <url>\n    <loc>${xmlEscape(canonicalFor(filename))}</loc>\n    <lastmod>${lastmod}</lastmod>\n  </url>`;
       });
+
+    for (let page = 2; goProPageCount !== null && page <= goProPageCount; page += 1) {
+      urls.push('  <url><loc>' + xmlEscape(SITE_URL + '/gopro-accessories?page=' + page) + '</loc></url>');
+    }
 
     if (productList) {
       for (const product of products) {

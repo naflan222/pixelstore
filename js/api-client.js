@@ -344,8 +344,7 @@
         if (value) url.searchParams.set('camera_' + key, value);
         else url.searchParams.delete('camera_' + key);
       }
-      if (page === 'gpproducts2.html') url.searchParams.set('page', '1');
-      else url.searchParams.delete('page');
+      url.searchParams.delete('page');
       history.replaceState(null, '', url.pathname + url.search);
       const applied = await onApply();
       if (applied === false) return;
@@ -398,7 +397,7 @@
       const hasSavedFilters = [...new URLSearchParams(location.search)].some(([key, value]) => key.startsWith('camera_') && value);
       if (!hasSavedFilters) { params.set('page', String(currentPage)); params.set('limit', String(perPage)); }
       let { products, pagination: pageInfo } = await get('/products?' + params.toString());
-      if (pageInfo) currentPage = Number(pageInfo.page) || currentPage;
+
       if (!Array.isArray(products)) {
         grid.innerHTML = fallbackHTML;
         return;
@@ -436,7 +435,9 @@
       function render() {
         const matches = filter(products);
         const pageCount = Math.max(1, pageInfo ? Number(pageInfo.pages) : Math.ceil(matches.length / perPage));
-        currentPage = Math.min(currentPage, pageCount);
+        const renderedPage = pageInfo ? Number(pageInfo.page) : Math.min(currentPage, pageCount);
+        if (renderedPage !== currentPage) history.replaceState(history.state, '', pageHref(renderedPage));
+        currentPage = renderedPage;
         const visibleProducts = pageInfo ? matches : matches.slice((currentPage - 1) * perPage, currentPage * perPage);
         grid.innerHTML = visibleProducts.length
           ? visibleProducts.map(productCardHTML).join('')
@@ -1320,8 +1321,6 @@
     // Only run on actual product detail pages (not home, index, cart, etc.)
     if (!slug || page === 'index.html' || page === 'home.html') return;
 
-    const buyingTitle = $('[data-product-buying-title]');
-    const buyingStock = $('[data-product-buying-stock]');
     let liveProduct = null;
     try {
       const result = await get('/products/' + encodeURIComponent(slug));
@@ -1330,14 +1329,13 @@
       if (liveProduct) {
         const price = $('.p-title-price .sale-price');
         if (price) price.innerHTML = money(liveProduct.price);
-        if (buyingStock) buyingStock.textContent = Number(liveProduct.stock) > 0 ? 'In stock' : 'Out of stock';
       }
       if (isDynamicProduct && liveProduct) {
         const salePanel = $('.flash-sale-panel');
         if (salePanel && !Number(liveProduct.flash_sale)) salePanel.hidden = true;
         const title = $('.p-title-price h5');
         const price = $('.p-title-price .sale-price');
-        const description = buyingTitle ? null : $('.p-specification .container p');
+        const description = $('.p-specification .container p');
         const slides = $('.product-slides');
         if (title) title.textContent = liveProduct.name;
         if (price) price.innerHTML = money(liveProduct.price);
@@ -1378,10 +1376,10 @@
         }        if (isDynamicProduct && !slides) document.documentElement.classList.remove('dynamic-product-loading');
         const videoPanel = $('.product-description > .bg-img');
         if (videoPanel) videoPanel.style.display = 'none';
-        if (!buyingTitle) document.title = liveProduct.name + ' | Pixel House Sri Lanka';
+        if (!document.body.hasAttribute('data-product-seo-title')) document.title = liveProduct.name + ' | Pixel House Sri Lanka';
       }
     } catch (error) {
-      if (isDynamicProduct && !buyingTitle) {
+      if (isDynamicProduct) {
         const pageContent = $('.page-content-wrapper');
         const notFound = /not found/i.test(error.message || '');
         if (pageContent) pageContent.innerHTML = '<div class="container py-5"><div class="catalog-empty-state"><h5>' +
@@ -1410,7 +1408,7 @@
           const stockInfo = document.createElement('p');
           stockInfo.style.cssText = 'color:#ef4444;font-size:13px;font-weight:600;margin-bottom:8px';
           stockInfo.innerHTML = '<i class="ti ti-alert-circle"></i> Out of Stock — Available soon';
-          if (!buyingStock) cartForm.querySelector('.order-plus-minus').insertAdjacentElement('afterend', stockInfo);
+          cartForm.querySelector('.order-plus-minus').insertAdjacentElement('afterend', stockInfo);
           const whatsApp = $('.btn-whatsapp');
           if (whatsApp) {
             whatsApp.innerHTML = '<i class="ti ti-brand-whatsapp"></i> Ask when back in stock';

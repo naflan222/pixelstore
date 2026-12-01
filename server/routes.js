@@ -10,6 +10,7 @@ const { createAdminNotification } = require('./admin-notifications');
 const { sendInvoice, invoiceNumberFor, buildInvoiceModel, renderPdf } = require('./invoice');
 const { rateLimit } = require('./security');
 const { checkoutSettings } = require('./checkout-settings');
+const { CATEGORY_PRODUCTS_FROM, CATEGORY_PRODUCT_MATCH, CATEGORY_PAGE_SIZE } = require('./catalog-category');
 
 const router = express.Router();
 
@@ -390,14 +391,14 @@ router.get('/products', async (req, res) => {
   if (flash_sale === '1') where += ' AND p.flash_sale = 1';
   // lower() both sides: case-insensitive on SQLite AND PostgreSQL alike.
   if (q) { where += ' AND lower(p.name) LIKE lower(?)'; params.push(`%${q}%`); }
-  const from = ' FROM products p LEFT JOIN categories c ON c.id = p.category_id';
+  const from = CATEGORY_PRODUCTS_FROM;
   let sql = `SELECT p.*, c.name AS category_name, c.slug AS category_slug${from}${where} ORDER BY p.id DESC`;
 
   // Category pages request a small page at a time so image data for the entire
   // catalog is not transferred before the first products can appear.
   if ((category || category_id) && (req.query.page != null || req.query.limit != null)) {
     const requestedPage = Number.parseInt(req.query.page || '1', 10);
-    const limit = Number.parseInt(req.query.limit || '12', 10);
+    const limit = Number.parseInt(req.query.limit || String(CATEGORY_PAGE_SIZE), 10);
     if (!Number.isSafeInteger(requestedPage) || requestedPage < 1 ||
         !Number.isSafeInteger(limit) || limit < 1 || limit > 48) {
       return res.status(400).json({ error: 'Invalid product pagination.' });

@@ -98,7 +98,10 @@ test('GoPro and DJI accessory categories explain the products and keep crawlable
     const result = enhanceHtml(source, filename);
     assert.ok(result.includes('<title>' + title + '</title>'), filename + ': SEO title');
     assert.ok(result.includes('<h1 class="h5 mb-2" id="accessory-guide-title">' + heading + '</h1>'), filename + ': visible category heading');
-    assert.ok(source.indexOf('data-category-guide') > source.indexOf('</nav>'), filename + ': guide follows product pagination');
+    const guidePosition = source.indexOf('data-category-guide');
+    const paginationPosition = source.indexOf('</nav>');
+    assert.ok(filename === 'catagory.html' ? guidePosition < paginationPosition : guidePosition > paginationPosition,
+      filename + ': guide sits in the intended position relative to pagination');
     assert.doesNotMatch(source, /Need a camera instead|Looking for other options|More GoPro Accessories in Sri Lanka/);
     assert.equal((result.match(/<h1\b/g) || []).length, 1, filename + ': one main heading');
     assert.ok(result.includes('href="' + related + '"'), filename + ': related category');
@@ -113,7 +116,7 @@ test('GoPro and DJI accessory categories explain the products and keep crawlable
 test('priority product snippets remain distinct with live catalog data', () => {
   const cases = [
     { filename: 'hero13.html', title: 'GoPro HERO13 Black Camera in Sri Lanka | Pixel House', amount: 105000 },
-    { filename: '3mstick.html', title: '3M Selfie Stick in Sri Lanka | Price & Details | Pixel House', amount: 8000 },
+    { filename: '3mstick.html', title: '3 m (10 ft) Selfie Stick Sri Lanka | PixelHouse', amount: 8000 },
   ];
 
   for (const { filename, title, amount } of cases) {
@@ -127,7 +130,7 @@ test('priority product snippets remain distinct with live catalog data', () => {
       image: 'img/product/hero13.png',
     });
     assert.ok(result.includes('<title>' + title.replace(/&/g, '&amp;') + '</title>'));
-    assert.match(result, /<meta name="description" content="Explore the/);
+    assert.match(result, /<meta name="description" content="(?:Explore the|Shop a 3 m)/);
     assert.doesNotMatch(result, /Short generic catalog copy/);
     assert.ok(result.includes('"price":"' + amount + '"'));
     assert.match(result, /"@type":"Product"/);
@@ -156,7 +159,7 @@ test('product page receives Product and Offer schema without fake ratings', () =
   assert.match(result, /"priceCurrency":"LKR"/);
   assert.match(result, /"price":"4300"/);
   assert.match(result, /"availability":"https:\/\/schema\.org\/InStock"/);
-  assert.match(result, /"shippingDetails"/);
+  assert.doesNotMatch(result, /"shippingDetails"/);
   assert.match(result, /"hasMerchantReturnPolicy"/);
   assert.match(result, /"brand":\{"@type":"Brand","name":"Telesin"\}/);
   assert.match(result, /"mpn":"WPD-13"/);
@@ -560,5 +563,30 @@ test('product URLs with a .html suffix redirect to the clean product URL', async
     assert.equal((await fetch(base + '/product/dome-port')).status, 200);
   } finally {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
+test('priority products show catalog price and stock with matching structured data and no conflicting housing rating', () => {
+  const products = [
+    ['single-product.html', 'single-product', '50-in-1-accessories-kit-gopro'],
+    ['wpdcase.html', 'wpdcase', 'water-proof-diving-case'],
+    ['3mstick.html', '3mstick', '3m-selfie-stick'],
+  ];
+  for (const [file, slug, urlSlug] of products) {
+    const url = 'https://pixelhouse.lk/product/' + urlSlug;
+    const product = { slug, name: 'Catalog name', price: 4567, stock: 0, status: 'active', image: '/img/test.png' };
+    const result = enhanceHtml(read(file), file, product, url);
+    assert.equal((result.match(/<h1\b/g) || []).length, 1);
+    assert.match(result, /data-product-buying-title/);
+    assert.match(result, /class="sale-price mb-0 lh-1">Rs\. 4,567<\/p><p class="small mb-0" data-product-buying-stock>Out of stock/);
+    assert.doesNotMatch(result, /45 m waterproof|Rated for depths up to 60 meters/);
+    const graph = JSON.parse(result.match(/data-seo-managed="true">([^<]+)<\/script>/)[1])['@graph'];
+    const schemaProduct = graph.find(item => item['@type'] === 'Product');
+    assert.equal(schemaProduct.offers.price, '4567');
+    assert.equal(schemaProduct.offers.priceCurrency, 'LKR');
+    assert.equal(schemaProduct.offers.availability, 'https://schema.org/OutOfStock');
+    assert.equal(schemaProduct.offers.url, url);
+    assert.equal(schemaProduct.brand, undefined);
+    assert.equal(graph.find(item => item['@type'] === 'BreadcrumbList').itemListElement[2].item, url);
   }
 });

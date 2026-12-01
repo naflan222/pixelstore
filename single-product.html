@@ -9,7 +9,8 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black">
     <script>
-      if (window.PixelHouseRoutes?.data?.productSlug || (location.pathname.split('/').pop() === 'single-product.html' &&
+      const productSlug = window.PixelHouseRoutes?.data?.productSlug;
+      if ((productSlug && productSlug !== 'single-product') || (location.pathname.split('/').pop() === 'single-product.html' &&
           new URLSearchParams(location.search).has('product'))) {
         document.documentElement.classList.add('dynamic-product-loading');
       }

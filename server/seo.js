@@ -6,6 +6,7 @@ const path = require('path');
 const { FILE_PATHS, ROUTE_FILES } = require('./storefront-urls');
 const { cleanHref } = require('../js/storefront-routes');
 const { productPath } = require('./product-urls');
+const goproBuyingPages = require('./gopro-buying-pages');
 
 const SITE_URL = 'https://pixelhouse.lk';
 const GA4_MEASUREMENT_ID = 'G-JJWCEW1DGE';
@@ -305,23 +306,6 @@ function buildSchema(meta, canonical, filename, catalogProduct = null) {
       priceCurrency: 'LKR',
       price: meta.product.price,
       itemCondition: 'https://schema.org/NewCondition',
-      shippingDetails: {
-        '@type': 'OfferShippingDetails',
-        shippingDestination: {
-          '@type': 'DefinedRegion',
-          addressCountry: 'LK',
-        },
-        shippingRate: {
-          '@type': 'MonetaryAmount',
-          value: '500',
-          currency: 'LKR',
-        },
-        deliveryTime: {
-          '@type': 'ShippingDeliveryTime',
-          handlingTime: { '@type': 'QuantitativeValue', minValue: 0, maxValue: 1, unitCode: 'DAY' },
-          transitTime: { '@type': 'QuantitativeValue', minValue: 1, maxValue: 5, unitCode: 'DAY' },
-        },
-      },
       hasMerchantReturnPolicy: {
         '@type': 'MerchantReturnPolicy',
         applicableCountry: 'LK',
@@ -351,6 +335,16 @@ function buildSchema(meta, canonical, filename, catalogProduct = null) {
     if (catalogProduct && catalogProduct.mpn) productSchema.mpn = String(catalogProduct.mpn);
     if (catalogProduct && catalogProduct.gtin) productSchema.gtin = String(catalogProduct.gtin);
     graph.push(productSchema);
+    if (meta.buyingCopy) {
+      graph.push({
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Home', item: `${SITE_URL}/` },
+          { '@type': 'ListItem', position: 2, name: 'GoPro Accessories', item: `${SITE_URL}/gopro-accessories` },
+          { '@type': 'ListItem', position: 3, name: meta.heading, item: canonical },
+        ],
+      });
+    }
   }
 
   return JSON.stringify({ '@context': 'https://schema.org', '@graph': graph })
@@ -421,6 +415,11 @@ function enhanceHtml(html, filename, catalogProduct = null, canonicalOverride = 
       meta.title = `${meta.product.name} in Sri Lanka | Pixel House`;
     }
   }
+  const buyingCopy = catalogProduct && Object.hasOwn(goproBuyingPages.products, catalogProduct.slug)
+    ? goproBuyingPages.products[catalogProduct.slug] : null;
+  if (meta.product && buyingCopy) {
+    Object.assign(meta, { title: buyingCopy.title, description: buyingCopy.description, heading: buyingCopy.heading, buyingCopy });
+  }
   const canonical = canonicalFor(filename, canonicalOverride);
   const isIndexable = INDEXABLE_SET.has(filename) || Boolean(canonicalOverride && catalogProduct);
   const image = meta.product ? meta.product.image : DEFAULT_IMAGE;
@@ -454,8 +453,10 @@ function enhanceHtml(html, filename, catalogProduct = null, canonicalOverride = 
     `    <script data-ga4-managed="true">window.dataLayer = window.dataLayer || []; function gtag(){dataLayer.push(arguments);} gtag('js', new Date()); gtag('config', '${GA4_MEASUREMENT_ID}');</script>`,
   ].join('\n');
 
+  if (meta.buyingCopy) output = goproBuyingPages.renderProductDetails(output, buyingCopy, catalogProduct, escapeHtml);
+
   output = output.replace(/style\.css\?v=[^"']+/g, 'style.css?v=20261123.1');
-  output = output.replace(/js\/api-client\.js\?v=[^"']+/g, 'js/api-client.js?v=20261115.5');
+  output = output.replace(/js\/api-client\.js\?v=[^"']+/g, 'js/api-client.js?v=20261202.1');
   if (!output.includes('/css/promotions.css?')) output = output.replace(/<\/head>/i, '    <link rel="stylesheet" href="/css/promotions.css?v=20261115.1">\n</head>');
   output = output.replace(/<\/head>/i, `${seoTags}\n  </head>`);
 
@@ -694,6 +695,11 @@ function createHtmlHandler({ rootDir, productLookup = null, productUrlLookup = n
         ? SITE_URL + req.path + (paginatedRoute && Number.isSafeInteger(canonicalPage) && canonicalPage > 1 ? '?page=' + canonicalPage : '') : null;
       const canonicalOverride = productPath(catalogProduct) ? SITE_URL + productPath(catalogProduct) : routeCanonical || (dynamicSlug && catalogProduct ? SITE_URL + '/single-product.html?product=' + encodeURIComponent(dynamicSlug) : null);
       let pageHtml = snapshot ? snapshot.html : html;
+      if (filename === 'catagory.html' && catalogList) {
+        const comparison = goproBuyingPages.renderCategoryComparison(await catalogList(), escapeHtml);
+        if (comparison) pageHtml = pageHtml.replace('<!-- GoPro buying comparison -->',
+          '<ul class="list-group list-group-flush mb-2">' + comparison + '</ul>');
+      }
       if (filename === 'promotions.html' && promotionList) pageHtml = require('./promotion-view').renderPromotionList(pageHtml, await promotionList());
       const enriched = enhanceHtml(pageHtml, filename, catalogProduct, canonicalOverride);
       // Customer pages are never cached; public catalog HTML must revalidate.

@@ -1320,6 +1320,8 @@
     // Only run on actual product detail pages (not home, index, cart, etc.)
     if (!slug || page === 'index.html' || page === 'home.html') return;
 
+    const buyingTitle = $('[data-product-buying-title]');
+    const buyingStock = $('[data-product-buying-stock]');
     let liveProduct = null;
     try {
       const result = await get('/products/' + encodeURIComponent(slug));
@@ -1328,13 +1330,14 @@
       if (liveProduct) {
         const price = $('.p-title-price .sale-price');
         if (price) price.innerHTML = money(liveProduct.price);
+        if (buyingStock) buyingStock.textContent = Number(liveProduct.stock) > 0 ? 'In stock' : 'Out of stock';
       }
       if (isDynamicProduct && liveProduct) {
         const salePanel = $('.flash-sale-panel');
         if (salePanel && !Number(liveProduct.flash_sale)) salePanel.hidden = true;
         const title = $('.p-title-price h5');
         const price = $('.p-title-price .sale-price');
-        const description = $('.p-specification .container p');
+        const description = buyingTitle ? null : $('.p-specification .container p');
         const slides = $('.product-slides');
         if (title) title.textContent = liveProduct.name;
         if (price) price.innerHTML = money(liveProduct.price);
@@ -1375,10 +1378,10 @@
         }        if (isDynamicProduct && !slides) document.documentElement.classList.remove('dynamic-product-loading');
         const videoPanel = $('.product-description > .bg-img');
         if (videoPanel) videoPanel.style.display = 'none';
-        document.title = liveProduct.name + ' | Pixel House Sri Lanka';
+        if (!buyingTitle) document.title = liveProduct.name + ' | Pixel House Sri Lanka';
       }
     } catch (error) {
-      if (isDynamicProduct) {
+      if (isDynamicProduct && !buyingTitle) {
         const pageContent = $('.page-content-wrapper');
         const notFound = /not found/i.test(error.message || '');
         if (pageContent) pageContent.innerHTML = '<div class="container py-5"><div class="catalog-empty-state"><h5>' +
@@ -1407,7 +1410,7 @@
           const stockInfo = document.createElement('p');
           stockInfo.style.cssText = 'color:#ef4444;font-size:13px;font-weight:600;margin-bottom:8px';
           stockInfo.innerHTML = '<i class="ti ti-alert-circle"></i> Out of Stock — Available soon';
-          cartForm.querySelector('.order-plus-minus').insertAdjacentElement('afterend', stockInfo);
+          if (!buyingStock) cartForm.querySelector('.order-plus-minus').insertAdjacentElement('afterend', stockInfo);
           const whatsApp = $('.btn-whatsapp');
           if (whatsApp) {
             whatsApp.innerHTML = '<i class="ti ti-brand-whatsapp"></i> Ask when back in stock';

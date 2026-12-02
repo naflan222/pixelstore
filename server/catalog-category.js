@@ -13,4 +13,13 @@ async function goproPageCount(db) {
   return Math.max(1, Math.ceil(Number(count.total) / CATEGORY_PAGE_SIZE));
 }
 
-module.exports = { CATEGORY_PRODUCTS_FROM, CATEGORY_PRODUCT_MATCH, CATEGORY_PAGE_SIZE, goproPageCount };
+async function goproPageProducts(db, page) {
+  return db.all(
+    "SELECT p.id, p.url_slug, p.name, p.price, p.image, p.stock, p.badge, p.rating, p.rating_count" +
+    CATEGORY_PRODUCTS_FROM + " WHERE p.status = 'active'" + CATEGORY_PRODUCT_MATCH +
+    " ORDER BY p.id DESC LIMIT ? OFFSET ?",
+    GOPRO_CATEGORY, GOPRO_CATEGORY, GOPRO_CATEGORY, CATEGORY_PAGE_SIZE, (page - 1) * CATEGORY_PAGE_SIZE
+  );
+}
+
+module.exports = { CATEGORY_PRODUCTS_FROM, CATEGORY_PRODUCT_MATCH, CATEGORY_PAGE_SIZE, goproPageCount, goproPageProducts };

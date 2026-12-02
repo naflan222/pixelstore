@@ -613,6 +613,40 @@ function routeHtml(html, filename, product, products, current) {
   }));
 }
 
+function renderGoProCards(html, products) {
+  const cards = products.map(product => {
+    const url = productPath(product);
+    if (!url) return '';
+    const safeUrl = escapeHtml(url);
+    const name = escapeHtml(product.name);
+    const outOfStock = product.stock != null && product.stock <= 0;
+    const badge = outOfStock
+      ? '<span class="badge rounded-pill badge-danger" style="position:absolute;top:8px;left:8px;">Out of Stock</span>'
+      : product.badge ? '<span class="badge rounded-pill badge-warning">' + escapeHtml(product.badge) + '</span>' : '';
+    const count = Math.max(0, Math.floor(Number(product.rating_count) || 0));
+    const average = Math.max(0, Math.min(5, Number(product.rating) || 0)).toFixed(1);
+    const label = count + (count === 1 ? ' review' : ' reviews');
+    const rating = count
+      ? '<div class="product-rating" aria-label="' + average + ' out of 5 stars, ' + label + '">' +
+        '<i class="ti ti-star-filled" aria-hidden="true"></i>' + average +
+        ' <span class="ms-1" title="' + label + '">(' + count + ')</span></div>'
+      : '<div class="product-rating" hidden></div>';
+    const button = outOfStock
+      ? '<button class="btn btn-secondary btn-sm product-cart-button" type="button" disabled>Out of Stock</button>'
+      : '<button class="btn btn-success btn-sm product-cart-button" type="button" data-cart-id="' +
+        escapeHtml(product.id) + '">Add to Cart</button>';
+    const price = Number(product.price).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return '<div class="col-6 col-md-4"><div class="card product-card catalog-product-card" style="position:relative">' +
+      '<div class="card-body">' + badge +
+      '<a class="product-thumbnail d-block" href="' + safeUrl + '"><img class="mb-2" src="' + escapeHtml(product.image) +
+      '" alt="' + name + '" loading="lazy" decoding="async"></a>' +
+      '<a class="product-title" href="' + safeUrl + '">' + name + '</a>' +
+      '<p class="sale-price">Rs. ' + price + '</p>' + rating + button + '</div></div></div>';
+  }).join('');
+  return html.replace(/(data-catalog-category="GoPro Accessories"[\s\S]*?<div class="row g-2 rtl-flex-d-row-r">)[\s\S]*?(<nav aria-label="Page navigation">)/,
+    (_, start, end) => start + (cards || '<div class="col-12"><div class="catalog-empty-state">No products match these filters. Try clearing filters or choosing another category.</div></div>') + end);
+}
+
 // Keep the existing pagination component in the HTML response. Its
 // client-side version still handles filter-specific counts and navigation.
 function renderGoProPagination(html, page, count, requestUrl) {
@@ -641,7 +675,7 @@ function renderGoProPagination(html, page, count, requestUrl) {
     (_, start, end) => start + links + end);
 }
 
-function createHtmlHandler({ rootDir, productLookup = null, productUrlLookup = null, productRoutes = null, catalogList = null, promotionList = null, goProPages = null }) {
+function createHtmlHandler({ rootDir, productLookup = null, productUrlLookup = null, productRoutes = null, catalogList = null, promotionList = null, goProPages = null, goProProducts = null }) {
   return async function serveSeoHtml(req, res, next) {
     try {
       // The GoPro grid can outgrow its two presentation templates. Use the
@@ -721,6 +755,8 @@ function createHtmlHandler({ rootDir, productLookup = null, productUrlLookup = n
       if (filename === 'promotions.html' && promotionList) pageHtml = require('./promotion-view').renderPromotionList(pageHtml, await promotionList());
       if (isGoProCategory && goProPages) {
         const activePage = Number.isSafeInteger(requestedPage) && requestedPage > 1 ? requestedPage : 1;
+        const hasFilters = Object.keys(req.query).some(key => key.startsWith('camera_') && req.query[key]);
+        if (goProProducts && !hasFilters) pageHtml = renderGoProCards(pageHtml, await goProProducts(activePage));
         pageHtml = renderGoProPagination(pageHtml, activePage, maxCategoryPage, req.originalUrl || req.url);
       }
       const enriched = enhanceHtml(pageHtml, filename, catalogProduct, canonicalOverride);

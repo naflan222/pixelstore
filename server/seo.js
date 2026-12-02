@@ -409,6 +409,13 @@ function enhanceHtml(html, filename, catalogProduct = null, canonicalOverride = 
     ? goproBuyingPages.products[catalogProduct.slug] : null;
   if (meta.product && buyingCopy) Object.assign(meta, buyingCopy);
   const canonical = canonicalFor(filename, canonicalOverride);
+  if (filename === 'gpproducts2.html') {
+    const page = Number(new URL(canonical).searchParams.get('page'));
+    if (page > 2) {
+      meta.title = `GoPro Accessories Sri Lanka, Page ${page} | PixelHouse`;
+      meta.description = `Browse page ${page} of GoPro accessories at PixelHouse Sri Lanka. Check product details, current prices and availability.`;
+    }
+  }
   const isIndexable = INDEXABLE_SET.has(filename) || Boolean(canonicalOverride && catalogProduct);
   const image = meta.product ? meta.product.image : DEFAULT_IMAGE;
   const robots = isIndexable
@@ -606,6 +613,34 @@ function routeHtml(html, filename, product, products, current) {
   }));
 }
 
+// Keep the existing pagination component in the HTML response. Its
+// client-side version still handles filter-specific counts and navigation.
+function renderGoProPagination(html, page, count, requestUrl) {
+  const params = new URL(requestUrl, SITE_URL).searchParams;
+  function link(target, label, content, disabled = false) {
+    const active = target === page;
+    if (disabled) {
+      return '<li class="page-item disabled"><span class="page-link" aria-label="' +
+        label + '" aria-disabled="true">' + content + '</span></li>';
+    }
+    if (target === 1) params.delete('page');
+    else params.set('page', String(target));
+    const href = '/gopro-accessories' + (params.size ? '?' + params : '');
+    return '<li class="page-item' + (active ? ' active' : '') + '"><a class="page-link" href="' +
+      escapeHtml(href) + '" aria-label="' + label + '"' + (active ? ' aria-current="page"' : '') +
+      '>' + content + '</a></li>';
+  }
+  const arrow = direction => '<i class="ti ti-chevron-' + direction + '" aria-hidden="true"></i>';
+  const links = count > 1 ? [
+    link(page - 1, 'Previous page', arrow('left'), page === 1),
+    ...Array.from({ length: count }, (_, index) => link(index + 1, 'Page ' + (index + 1), String(index + 1))),
+    link(page + 1, 'Next page', arrow('right'), page === count),
+  ].join('') : '';
+
+  return html.replace(/(<nav aria-label="Page navigation">\s*<ul[^>]*>)[\s\S]*?(<\/ul>\s*<\/nav>)/i,
+    (_, start, end) => start + links + end);
+}
+
 function createHtmlHandler({ rootDir, productLookup = null, productUrlLookup = null, productRoutes = null, catalogList = null, promotionList = null, goProPages = null }) {
   return async function serveSeoHtml(req, res, next) {
     try {
@@ -684,6 +719,10 @@ function createHtmlHandler({ rootDir, productLookup = null, productUrlLookup = n
       const canonicalOverride = productPath(catalogProduct) ? SITE_URL + productPath(catalogProduct) : routeCanonical || (dynamicSlug && catalogProduct ? SITE_URL + '/single-product.html?product=' + encodeURIComponent(dynamicSlug) : null);
       let pageHtml = snapshot ? snapshot.html : html;
       if (filename === 'promotions.html' && promotionList) pageHtml = require('./promotion-view').renderPromotionList(pageHtml, await promotionList());
+      if (isGoProCategory && goProPages) {
+        const activePage = Number.isSafeInteger(requestedPage) && requestedPage > 1 ? requestedPage : 1;
+        pageHtml = renderGoProPagination(pageHtml, activePage, maxCategoryPage, req.originalUrl || req.url);
+      }
       const enriched = enhanceHtml(pageHtml, filename, catalogProduct, canonicalOverride);
       // Customer pages are never cached; public catalog HTML must revalidate.
       res.set('Cache-Control', INDEXABLE_SET.has(filename) ? 'public, max-age=0, must-revalidate' : 'private, no-store');

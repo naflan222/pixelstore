@@ -612,6 +612,10 @@ test('GoPro pagination and sitemap follow the live catalog beyond the two templa
       const html = await response.text();
       assert.ok(html.includes('data-storefront-page="gpproducts2.html"'));
       assert.ok(html.includes('rel="canonical" href="https://pixelhouse.lk/gopro-accessories?page=' + page + '"'));
+      assert.ok(html.includes('href="/gopro-accessories?page=' + page + '" aria-label="Page ' + page + '" aria-current="page"'));
+      assert.match(html, /href="\/gopro-accessories\?page=4" aria-label="Page 4"/);
+      assert.equal((html.match(/aria-current="page"/g) || []).length, 1);
+      if (page > 2) assert.ok(html.includes('<title>GoPro Accessories Sri Lanka, Page ' + page + ' | PixelHouse</title>'));
     }
     const redirect = await fetch(base + '/gopro-accessories?page=99&camera_min=100', { redirect: 'manual' });
     assert.equal(redirect.status, 301);

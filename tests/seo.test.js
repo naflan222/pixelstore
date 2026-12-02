@@ -638,3 +638,27 @@ test('GoPro pagination and sitemap follow the live catalog beyond the two templa
     await new Promise(resolve => server.close(resolve));
   }
 });
+
+test('legacy slug query redirects to the matching product and rejects unknown slugs', async () => {
+  const app = express();
+  const product = { slug: '3mstick', url_slug: '3m-selfie-stick' };
+  app.get('/single-product.html', createHtmlHandler({
+    rootDir: root,
+    productLookup: async slug => slug === product.slug ? product : null,
+    productUrlLookup: async slug => slug === product.url_slug ? product : null,
+  }));
+  const server = app.listen(0);
+  await new Promise(resolve => server.on('listening', resolve));
+  const base = 'http://127.0.0.1:' + server.address().port;
+  try {
+    for (const slug of ['3mstick', '3m-selfie-stick']) {
+      const response = await fetch(base + '/single-product.html?slug=' + slug + '&utm_source=google', { redirect: 'manual' });
+      assert.equal(response.status, 301);
+      assert.equal(response.headers.get('location'), '/product/3m-selfie-stick?utm_source=google');
+    }
+    const missing = await fetch(base + '/single-product.html?slug=unknown-product', { redirect: 'manual' });
+    assert.equal(missing.status, 404);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});

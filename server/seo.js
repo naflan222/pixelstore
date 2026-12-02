@@ -717,7 +717,7 @@ function createHtmlHandler({ rootDir, productLookup = null, productUrlLookup = n
       const filePath = path.join(rootDir, filename);
       if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) return next();
       const html = fs.readFileSync(filePath, 'utf8');
-      const dynamicSlug = filename === 'single-product.html' ? String(req.query.product || '') : '';
+      const dynamicSlug = filename === 'single-product.html' ? String(req.query.product || req.query.slug || '') : '';
       const isProductPage = Boolean(extractProduct(html));
       const shouldResolveProduct = filename !== 'single-product.html' || Boolean(dynamicSlug) || Boolean(readableSlug);
       if (!catalogProduct && productLookup && isProductPage && shouldResolveProduct) {
@@ -733,6 +733,7 @@ function createHtmlHandler({ rootDir, productLookup = null, productUrlLookup = n
       if (!catalogProduct && filename === 'single-product.html' && !dynamicSlug && productLookup) catalogProduct = await productLookup('single-product');
       if (catalogProduct && productPath(catalogProduct) && !readableSlug) {
         const query = new URL(req.originalUrl || req.url, SITE_URL).searchParams; query.delete('product');
+        if (filename === 'single-product.html') query.delete('slug');
         return res.redirect(301, productPath(catalogProduct) + (query.size ? '?' + query : ''));
       }
       if (dynamicSlug && !productUrlLookup) {

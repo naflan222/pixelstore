@@ -600,7 +600,11 @@ test('GoPro pagination and sitemap follow the live catalog beyond the two templa
   const app = express();
   let pages = 4;
   const goProPages = async () => pages;
-  app.get('/gopro-accessories', createHtmlHandler({ rootDir: root, goProPages }));
+  const goProProducts = async page => [{
+    id: page, url_slug: 'audit-product-' + page, name: 'Page ' + page + ' product',
+    image: 'img/product/18.png', price: page * 100, stock: page === 3 ? 0 : 2,
+  }];
+  app.get('/gopro-accessories', createHtmlHandler({ rootDir: root, goProPages, goProProducts }));
   app.get('/sitemap.xml', createSitemapHandler({ rootDir: root, goProPages }));
   const server = app.listen(0);
   await new Promise(resolve => server.on('listening', resolve));
@@ -615,6 +619,10 @@ test('GoPro pagination and sitemap follow the live catalog beyond the two templa
       assert.ok(html.includes('href="/gopro-accessories?page=' + page + '" aria-label="Page ' + page + '" aria-current="page"'));
       assert.match(html, /href="\/gopro-accessories\?page=4" aria-label="Page 4"/);
       assert.equal((html.match(/aria-current="page"/g) || []).length, 1);
+      assert.match(html, new RegExp('class="product-title" href="/product/audit-product-' + page + '"'));
+      assert.equal((html.match(/class="product-title" href="\/product\/audit-product-/g) || []).length, 1);
+      assert.doesNotMatch(html, /href="domeport.html"/);
+      if (page === 3) assert.match(html, /disabled>Out of Stock/);
       if (page > 2) assert.ok(html.includes('<title>GoPro Accessories Sri Lanka, Page ' + page + ' | PixelHouse</title>'));
     }
     const redirect = await fetch(base + '/gopro-accessories?page=99&camera_min=100', { redirect: 'manual' });

@@ -33,7 +33,7 @@ const { ROUTE_FILES, cleanStorefrontRedirect } = require('./storefront-urls');
 const { createHtmlHandler, createSitemapHandler, canonicalHomepageRedirect } = require('./seo');
 const { rateLimit, securityHeaders } = require('./security');
 const { hideAccidentalStoreReview } = require('./review-cleanup');
-const { goproPageCount } = require('./catalog-category');
+const { goproPageCount, goproPageProducts } = require('./catalog-category');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -174,6 +174,7 @@ const publicRoot = path.join(__dirname, '..');
 const seoHtmlHandler = createHtmlHandler({
   rootDir: publicRoot,
   goProPages: () => goproPageCount(db),
+  goProProducts: page => goproPageProducts(db, page),
   productUrlLookup: (slug) => db.get("SELECT * FROM products WHERE url_slug = ? AND status = 'active'", slug),
   promotionList: () => require('./promotions').listPromotions(db, true),
   productRoutes: () => db.all("SELECT id, slug, url_slug FROM products WHERE status = 'active' ORDER BY id"),

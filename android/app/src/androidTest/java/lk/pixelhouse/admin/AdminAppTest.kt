@@ -63,7 +63,7 @@ class AdminAppTest {
     @Test fun nativeSectionsAreReachableWithoutWebsiteWebViews() {
         launch()
         compose.waitUntil(30000) { app.api.signedIn.value }
-        for (title in listOf("Orders", "Products", "Categories", "Inventory", "Users", "Customers", "Sales analytics", "Coupons", "Promotional banners", "Homepage sections", "Messages", "Vendors", "Reviews", "Notifications", "Activity log", "Admin users", "Store settings", "Phone alerts")) {
+        for (title in listOf("Orders", "Cash on Delivery", "Products", "Categories", "Inventory", "Users", "Customers", "Sales analytics", "Coupons", "Promotional banners", "Homepage sections", "Messages", "Vendors", "Reviews", "Notifications", "Activity log", "Admin users", "Store settings", "Phone alerts")) {
             compose.onNodeWithText("☰").performClick()
             compose.onNodeWithTag("admin-menu").performScrollToNode(hasText(title, substring = false))
             compose.onNode(hasText(title) and hasClickAction() and hasAnyAncestor(hasTestTag("admin-menu"))).performClick()
@@ -127,14 +127,22 @@ class AdminAppTest {
         compose.onNodeWithText("Order sales").assertExists()
         compose.onNodeWithText("Custom dates").assertExists()
     }
-    @Test fun nonOwnerCannotSignIn() {
+    @Test fun teamAdminCanOpenCashOnDelivery() {
+        role = "admin"
+        launch()
+        compose.waitUntil(30000) { compose.onAllNodesWithText("Add new").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Cash on Delivery").assertExists()
+        compose.onNodeWithText("☰").performClick()
+        compose.onNodeWithText("Store settings").assertDoesNotExist()
+    }
+    @Test fun customerCannotSignIn() {
         role = "customer"; launch(signedIn = false)
         compose.onNodeWithText("Username or email").performTextInput("customer")
         compose.onNodeWithText("Password").performTextInput("not-a-real-password")
         hideKeyboard()
         compose.onNodeWithText("Sign in", substring = false).performScrollTo().performClick()
         try {
-            compose.waitUntil(60000) { compose.onAllNodesWithText("This app is available only to your PixelHouse owner account.").fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(60000) { compose.onAllNodesWithText("Sign in with a PixelHouse admin account.").fetchSemanticsNodes().isNotEmpty() }
         } catch (failure: Throwable) {
             scenario?.onActivity { activity -> val vm = androidx.lifecycle.ViewModelProvider(activity)[AdminViewModel::class.java]; println("AUTH_TEST_STATE: message=${vm.message.value}; busy=${vm.loading.value}; authenticated=${vm.signedIn.value}; paths=$writes") }
             throw failure

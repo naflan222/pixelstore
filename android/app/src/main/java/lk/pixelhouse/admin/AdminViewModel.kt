@@ -59,6 +59,7 @@ class AdminViewModel(application: Application): AndroidViewModel(application) {
             app.registerPhone { message.value = it }
         } else {
             pendingOrder = null
+            settingsDirty.value = false
             detail.value = null
             data.value = JSONObject()
             module.value = codModule

@@ -3,6 +3,7 @@ const { assignProductUrl } = require('./product-urls');
 const express = require('express');
 const reporting = require('./reporting-time');
 const bcrypt = require('bcryptjs');
+const { randomBytes } = require('node:crypto');
 const path = require('path');
 const db = require('./database');
 const { requireAdmin, requirePermission } = require('./auth');
@@ -1621,12 +1622,15 @@ router.get('/customers/:id', owners, async (req, res) => {
 router.put('/users/:id/role', ownerOnly, async (req, res) => {
   const id = productId(req.params.id);
   const { role } = req.body || {};
-  const user = id && await db.get('SELECT id, role, is_active FROM users WHERE id = ?', id);
+  const user = id && await db.get('SELECT id, role, is_active, email FROM users WHERE id = ?', id);
   if (!user) return res.status(404).json({ error: 'User not found.' });
   if (!['customer', ...ADMIN_ROLES].includes(role)) return res.status(400).json({ error: 'Invalid role.' });
   if (id === req.user.id && role !== req.user.role) return res.status(400).json({ error: 'You cannot change your own role.' });
   if (await wouldRemoveLastOwner(user, role, user.is_active)) return res.status(400).json({ error: 'The final active owner cannot be demoted.' });
-  await db.run('UPDATE users SET role = ? WHERE id = ?', role, id);
+  await db.transaction(async tx => {
+    await tx.run('UPDATE users SET role = ? WHERE id = ?', role, id);
+    if (role !== user.role) await tx.run('DELETE FROM sessions WHERE user_id = ?', id);
+  });
   await audit(req, 'changed role', 'user', id, role);
   res.json({ ok: true });
 });
@@ -1679,21 +1683,61 @@ router.post('/admin-users', ownerOnly, async (req, res) => {
 router.put('/admin-users/:id', ownerOnly, async (req, res) => {
   const id = productId(req.params.id);
   const account = adminUserPayload(req.body);
-  const user = id && await db.get('SELECT id, role, is_active FROM users WHERE id = ?', id);
+  const user = id && await db.get('SELECT id, role, is_active, email FROM users WHERE id = ?', id);
   if (!user || !ADMIN_ROLES.has(user.role)) return res.status(404).json({ error: 'Admin user not found.' });
   if (account.error) return res.status(400).json({ error: account.error });
   if (id === req.user.id && (account.role !== user.role || account.isActive !== 1)) return res.status(400).json({ error: 'You cannot change your own role or disable your own account.' });
   if (await wouldRemoveLastOwner(user, account.role, account.isActive)) return res.status(400).json({ error: 'The final active owner cannot be disabled or demoted.' });
   const conflict = await db.get('SELECT id FROM users WHERE (username = ? OR email = ?) AND id != ?', account.username, account.email, id);
   if (conflict) return res.status(409).json({ error: 'Username or email is already in use.' });
-  if (account.password === undefined) {
-    await db.run('UPDATE users SET username = ?, email = ?, full_name = ?, phone = ?, role = ?, is_active = ? WHERE id = ?',
-      account.username, account.email, account.fullName, account.phone, account.role, account.isActive, id);
-  } else {
-    await db.run('UPDATE users SET username = ?, email = ?, full_name = ?, phone = ?, role = ?, is_active = ?, password_hash = ? WHERE id = ?',
-      account.username, account.email, account.fullName, account.phone, account.role, account.isActive, bcrypt.hashSync(account.password, 10), id);
-  }
+  const passwordHash = account.password === undefined ? null : await bcrypt.hash(account.password, 10);
+  await db.transaction(async tx => {
+    await tx.run('UPDATE users SET username = ?, email = ?, full_name = ?, phone = ?, role = ?, is_active = ?, password_hash = COALESCE(?, password_hash) WHERE id = ?',
+      account.username, account.email, account.fullName, account.phone, account.role, account.isActive, passwordHash, id);
+    if (passwordHash || account.role !== user.role || account.isActive === 0) {
+      await tx.run('DELETE FROM sessions WHERE user_id = ?', id);
+    }
+    if (passwordHash || account.isActive === 0) await tx.run('DELETE FROM password_resets WHERE email = ?', user.email);
+  });
   await audit(req, 'updated', 'admin_user', id, account.role);
+  res.json({ ok: true });
+});
+
+router.put('/admin-users/:id/password', ownerOnly, async (req, res) => {
+  const id = productId(req.params.id);
+  const user = id && await db.get('SELECT id, role, email FROM users WHERE id = ?', id);
+  if (!user || !ADMIN_ROLES.has(user.role)) return res.status(404).json({ error: 'Admin user not found.' });
+  const password = req.body?.password;
+  if (typeof password !== 'string' || password.length < 8 || Buffer.byteLength(password) > 72) {
+    return res.status(400).json({ error: 'Enter a password of at least 8 characters and at most 72 bytes.' });
+  }
+  const passwordHash = await bcrypt.hash(password, 10);
+  await db.transaction(async tx => {
+    await tx.run('UPDATE users SET password_hash = ? WHERE id = ?', passwordHash, id);
+    await tx.run('DELETE FROM sessions WHERE user_id = ?', id);
+    await tx.run('DELETE FROM password_resets WHERE email = ?', user.email);
+  });
+  await audit(req, 'reset password', 'admin_user', id);
+  res.json({ ok: true });
+});
+
+router.delete('/admin-users/:id/password', ownerOnly, async (req, res) => {
+  const id = productId(req.params.id);
+  const user = id && await db.get('SELECT id, role, email FROM users WHERE id = ?', id);
+  if (!user || !ADMIN_ROLES.has(user.role)) return res.status(404).json({ error: 'Admin user not found.' });
+  if (id === req.user.id || user.role === 'owner') {
+    return res.status(400).json({ error: 'An owner password must be replaced with a new password.' });
+  }
+  const unusableHash = await bcrypt.hash(randomBytes(32).toString('hex'), 10);
+  const removed = await db.transaction(async tx => {
+    const result = await tx.run("UPDATE users SET password_hash = ?, is_active = 0 WHERE id = ? AND role != 'owner'", unusableHash, id);
+    if (!result.changes) return false;
+    await tx.run('DELETE FROM sessions WHERE user_id = ?', id);
+    await tx.run('DELETE FROM password_resets WHERE email = ?', user.email);
+    return true;
+  });
+  if (!removed) return res.status(409).json({ error: 'The account changed. Refresh and try again.' });
+  await audit(req, 'removed password', 'admin_user', id);
   res.json({ ok: true });
 });
 
@@ -1701,11 +1745,17 @@ router.put('/admin-users/:id/enabled', ownerOnly, async (req, res) => {
   const id = productId(req.params.id);
   const isActive = req.body && (req.body.is_active === true || req.body.is_active === 1 || req.body.is_active === '1') ? 1 : 0;
   if (!id || !req.body || !Object.prototype.hasOwnProperty.call(req.body, 'is_active')) return res.status(400).json({ error: 'Provide an account status.' });
-  const user = await db.get('SELECT id, role, is_active FROM users WHERE id = ?', id);
+  const user = await db.get('SELECT id, role, is_active, email FROM users WHERE id = ?', id);
   if (!user || !ADMIN_ROLES.has(user.role)) return res.status(404).json({ error: 'Admin user not found.' });
   if (id === req.user.id && !isActive) return res.status(400).json({ error: 'You cannot disable your own account.' });
   if (await wouldRemoveLastOwner(user, user.role, isActive)) return res.status(400).json({ error: 'The final active owner cannot be disabled.' });
-  await db.run('UPDATE users SET is_active = ? WHERE id = ?', isActive, id);
+  await db.transaction(async tx => {
+    await tx.run('UPDATE users SET is_active = ? WHERE id = ?', isActive, id);
+    if (!isActive) {
+      await tx.run('DELETE FROM sessions WHERE user_id = ?', id);
+      await tx.run('DELETE FROM password_resets WHERE email = ?', user.email);
+    }
+  });
   await audit(req, isActive ? 'enabled' : 'disabled', 'admin_user', id, user.role);
   res.json({ ok: true });
 });

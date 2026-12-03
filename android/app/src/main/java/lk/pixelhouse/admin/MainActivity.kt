@@ -6,7 +6,6 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -42,7 +41,6 @@ class MainActivity: ComponentActivity() {
     private val order = mutableStateOf<Long?>(null)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (!BuildConfig.DEBUG) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         order.value = intent.getLongExtra("order_id", 0).takeIf { it > 0 }
         setContent { MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme(primary = Color(0xFFBEB9FF)) else lightColorScheme(primary = Color(0xFF625AFA))) {
             val vm: AdminViewModel = viewModel()
@@ -120,6 +118,7 @@ data class DeleteRequest(val path: String, val name: String, val fields: List<Fi
 @Composable private fun ModuleScreen(vm: AdminViewModel, module: Module, data: JSONObject, busy: Boolean) {
     var edit by remember(module) { mutableStateOf<EditRequest?>(null) }
     var deletion by remember(module) { mutableStateOf<DeleteRequest?>(null) }
+    var passwordRemoval by remember(module) { mutableStateOf<JSONObject?>(null) }
     var selected by remember(module) { mutableStateOf(setOf<Long>()) }
     var inspect by remember(module) { mutableStateOf<JSONObject?>(null) }
     var images by remember(module) { mutableStateOf<Long?>(null) }
@@ -183,7 +182,21 @@ data class DeleteRequest(val path: String, val name: String, val fields: List<Fi
                         "reviews" -> TextButton(onClick = { edit = EditRequest("Review visibility", "/api/admin/reviews/$id/visibility", "PUT", listOf(flag("is_visible")), row) }) { Text("Visibility") }
                         "notifications" -> { TextButton(onClick = { vm.mutate("/api/admin/notifications/$id/read", "PUT") }) { Text("Mark read") }; if (row.display("entity_type") == "order") TextButton(onClick = { vm.openOrder(row.display("entity_id").toLongOrNull() ?: 0) }) { Text("Open order") } }
                         "messages" -> TextButton(onClick = { vm.mutate("/api/admin/messages/$id/read", "PUT") }) { Text("Mark read") }
-                        "admin-users" -> TextButton(onClick = { edit = EditRequest("Account access", "/api/admin/admin-users/$id/enabled", "PUT", listOf(flag("is_active")), row) }) { Text("Enable / disable") }
+                        "admin-users" -> {
+                            TextButton(onClick = {
+                                edit = EditRequest("Change role (Customer removes admin access)", "/api/admin/users/$id/role", "PUT", listOf(choice("role", "customer", *roles)), row)
+                            }) { Text("Change role") }
+                            TextButton(onClick = {
+                                edit = EditRequest("Reset password", "/api/admin/admin-users/$id/password", "PUT",
+                                    listOf(Field("password", "New password", InputKind.Password, required = true)))
+                            }) { Text("Reset password") }
+                            if (row.display("role") != "owner") {
+                                TextButton(onClick = { passwordRemoval = row }) { Text("Remove password") }
+                            }
+                            TextButton(onClick = {
+                                edit = EditRequest("Account access", "/api/admin/admin-users/$id/enabled", "PUT", listOf(flag("is_active")), row)
+                            }) { Text("Enable / disable") }
+                        }
                     }
                     if (module.delete) TextButton(onClick = { deletion = DeleteRequest("/api/admin/${module.endpoint}/$id", row.title(), if (module.endpoint == "categories") listOf(number("reassign_to")) else emptyList()) }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
                 }
@@ -201,6 +214,17 @@ data class DeleteRequest(val path: String, val name: String, val fields: List<Fi
         else vm.mutate(request.path, request.method, request.transform(body)) { request.saved(it); edit = null }
     } }
     deletion?.let { request -> Editor(EditRequest("Delete ${request.name}?", request.path, "DELETE", request.fields), { deletion = null }, destructive = true) { body -> vm.mutate(request.path, "DELETE", body) { deletion = null } } }
+    passwordRemoval?.let { row ->
+        AlertDialog(onDismissRequest = { if (!busy) passwordRemoval = null },
+            title = { Text("Remove password for ${row.title()}?") },
+            text = { Text("This disables the account and signs it out. Set a new password and enable the account to restore access.") },
+            confirmButton = {
+                TextButton(enabled = !busy, onClick = {
+                    vm.mutate("/api/admin/admin-users/${row.optLong("id")}/password", "DELETE") { passwordRemoval = null }
+                }) { Text("Remove password") }
+            },
+            dismissButton = { TextButton(enabled = !busy, onClick = { passwordRemoval = null }) { Text("Cancel") } })
+    }
     inspect?.let { row ->
         if (row.optBoolean("@invoice")) InvoiceEditor(vm) { inspect = null }
         else AlertDialog(onDismissRequest = { inspect = null; pendingImport = null }, title = { Text("Details") }, text = { Column(Modifier.verticalScroll(rememberScrollState())) { Document(row) } }, confirmButton = { TextButton(onClick = { inspect = null; pendingImport = null }) { Text("Close") } }, dismissButton = {

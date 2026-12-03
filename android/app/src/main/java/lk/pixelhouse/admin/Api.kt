@@ -78,11 +78,21 @@ class AdminApi(val vault: SessionVault, networkClient: OkHttpClient? = null) {
     }
     suspend fun csv(path: String, content: String) = JSONObject(String(execute(path, "POST", content.toByteArray(), "text/csv")))
     suspend fun download(path: String) = execute(path, "GET", null, "application/json")
+    var isOwner = false
+        private set
     suspend fun verify() {
         val user = request("/api/auth/me").getJSONObject("user")
-        if (user.optString("role") != "owner") {
+        val role = user.optString("role")
+        if (role !in roles) {
             runCatching { request("/api/auth/logout", "POST") }; vault.clear(); signedIn.value = false
-            throw ApiException(403, "This app is available only to your PixelHouse owner account.")
+            throw ApiException(403, "Sign in with a PixelHouse admin account.")
+        }
+        isOwner = role == "owner"
+        if (!isOwner) {
+            request("/api/admin/cod-shipments")
+            capabilities.value = JSONObject()
+            signedIn.value = true
+            return
         }
         val capabilities = try { request("/api/mobile/capabilities") } catch (e: Exception) {
             throw ApiException(503, "Deploy the Android admin server update before using this app.")

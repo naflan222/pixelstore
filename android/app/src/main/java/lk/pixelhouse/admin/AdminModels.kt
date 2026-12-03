@@ -20,9 +20,19 @@ val couponFields = listOf(text("code", true), choice("discount_type", "percentag
 val bannerFields = listOf(text("title", true), text("image", true), Field("description", kind = InputKind.Multiline), text("button_text"), text("button_url"), number("display_order", "0"), text("starts_at"), text("ends_at"), flag("is_active"))
 val promotionFields = listOf(Field("product_id", "Product", InputKind.Number, required = true), flag("is_active"), flag("show_popup"), number("display_order", "0"), text("starts_at"), text("ends_at"))
 val settingsFields = listOf(text("store_name", true), text("currency", true), text("store_email"), text("store_phone"), flag("store_open"), flag("cash_enabled"), flag("bank_enabled"), number("shipping_fee", "0"), flag("standard_delivery_enabled"), flag("express_delivery_enabled"), flag("order_notifications"), flag("low_stock_notifications"), flag("vendor_notifications"))
+val codModule = Module("Cash on Delivery", "cod-shipments", "shipments", listOf(
+    Field("receiver", "Receiver name", required = true),
+    Field("tracking", "Tracking number", required = true),
+    Field("contact", "Receiver contact number", required = true),
+    Field("product", "Product sent"),
+    Field("amount", "COD amount", InputKind.Number),
+    Field("sent", "Product sent date (YYYY-MM-DD)", required = true),
+    Field("status", "Delivery status", choices = listOf("Pending", "Delivered", "Returned"), default = "Pending")
+), create = true, filters = listOf(choice("status", "all", "Pending", "Delivered", "Returned")))
 val modules = listOf(
     Module("Dashboard", "stats"),
     Module("Orders", "orders", "orders", filters = listOf(choice("status", "all", *orderStates), choice("payment_method", "all", "cash", "bank"), choice("payment_status", "all", "pending", "paid", "failed", "refunded"), text("date"))),
+    codModule,
     Module("Invoice generator", "invoices/catalog", "products"),
     Module("Products", "products", "products", productFields, true, true, listOf(text("category"))),
     Module("Categories", "categories", "categories", categoryFields, true, true),

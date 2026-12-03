@@ -57,7 +57,7 @@ class MainActivity: ComponentActivity() {
     val signedIn by vm.signedIn.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current
     DisposableEffect(lifecycle, signedIn) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME && signedIn) vm.work { vm.api.verify() } }
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME && signedIn) vm.verifySession() }
         lifecycle.lifecycle.addObserver(observer)
         onDispose { lifecycle.lifecycle.removeObserver(observer) }
     }
@@ -76,7 +76,7 @@ class MainActivity: ComponentActivity() {
     ModalNavigationDrawer(drawerState = drawer, drawerContent = {
         ModalDrawerSheet { LazyColumn(Modifier.fillMaxWidth(0.88f).testTag("admin-menu")) {
             item { Text("PixelHouse Admin", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(24.dp)) }
-            items(modules) { m -> NavigationDrawerItem(label = { Text(m.title) }, selected = module == m, onClick = { scope.launch { drawer.close() }; guarded { vm.select(m) } }, modifier = Modifier.padding(horizontal = 12.dp)) }
+            items(if (vm.api.isOwner) modules else listOf(codModule)) { m -> NavigationDrawerItem(label = { Text(m.title) }, selected = module == m, onClick = { scope.launch { drawer.close() }; guarded { vm.select(m) } }, modifier = Modifier.padding(horizontal = 12.dp)) }
             item { TextButton(onClick = { guarded { confirmLogout = true } }, modifier = Modifier.padding(12.dp)) { Text("Sign out") } }
         } }
     }) {
@@ -106,7 +106,7 @@ class MainActivity: ComponentActivity() {
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.Center) {
         Text("PixelHouse", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary)
         Text("Owner workspace", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(vertical = 16.dp))
-        Text("Sign in with your existing PixelHouse owner account.")
+        Text("Sign in with your PixelHouse admin account.")
         OutlinedTextField(username, { username = it }, label = { Text("Username or email") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 20.dp))
         OutlinedTextField(password, { password = it }, label = { Text("Password") }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), singleLine = true, modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp))
         Button(enabled = !busy && username.isNotBlank() && password.isNotBlank(), onClick = { vm.login(username.trim(), password) { password = "" } }, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "Signing in…" else "Sign in") }
@@ -137,7 +137,7 @@ data class DeleteRequest(val path: String, val name: String, val fields: List<Fi
         pendingImport = content
     } }
     val records = data.optJSONArray(module.array)?.objects().orEmpty()
-    val visible = if (search.isBlank() || module.endpoint in listOf("orders", "users", "customers", "products")) records else records.filter { row -> listOf("name", "title", "full_name", "username", "email", "phone", "sku", "code", "body", "comment", "product_name", "action").any { row.display(it).contains(search, ignoreCase = true) } }
+    val visible = if (search.isBlank() || module.endpoint in listOf("orders", "users", "customers", "products", codModule.endpoint)) records else records.filter { row -> listOf("name", "title", "full_name", "username", "email", "phone", "sku", "code", "body", "comment", "product_name", "action").any { row.display(it).contains(search, ignoreCase = true) } }
     LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -163,16 +163,18 @@ data class DeleteRequest(val path: String, val name: String, val fields: List<Fi
             val id = row.optLong("id")
             Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (module.endpoint == "products") Row { Checkbox(selected.contains(id), { checked -> selected = if (checked) selected + id else selected - id }); Text(row.title(), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp)) }
-                else Text(row.title(), style = MaterialTheme.typography.titleMedium)
+                else Text(if (module == codModule) row.display("receiver") else row.title(), style = MaterialTheme.typography.titleMedium)
                 row.display("image").takeIf { it.isNotBlank() }?.let { ProductImage(it, Modifier.height(110.dp).fillMaxWidth()) }
-                Summary(row)
+                if (module == codModule) codModule.fields.drop(1).forEach { field ->
+                    Text(field.label + " · " + row.display(field.key).ifBlank { "—" })
+                } else Summary(row)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     TextButton(onClick = { when (module.endpoint) { "orders" -> vm.openOrder(id); "customers" -> vm.openCustomer(id); else -> inspect = row } }) { Text("Details") }
                     if (module.endpoint == "promotions") TextButton(onClick = { vm.work {
                         val product = vm.api.request("/api/products/" + row.display("slug")).getJSONObject("product")
                         edit = EditRequest("Edit product", "/api/admin/products/" + row.display("product_id"), "PUT", productFields, product, transform = { body -> productEditBody(body, product) })
                     } }) { Text("Edit product details") }
-                    if (module.fields.isNotEmpty()) TextButton(onClick = { edit = EditRequest("Edit ${row.title()}", "/api/admin/${module.endpoint}/$id", "PUT", module.fields, row, transform = { body -> if (module.endpoint == "products") productEditBody(body, row) else body }) }) { Text("Edit") }
+                    if (module.fields.isNotEmpty()) TextButton(onClick = { edit = EditRequest("Edit ${if (module == codModule) row.display("receiver") else row.title()}", "/api/admin/${module.endpoint}/$id", "PUT", module.fields, row, transform = { body -> if (module.endpoint == "products") productEditBody(body, row) else body }) }) { Text("Edit") }
                     when (module.endpoint) {
                         "products" -> TextButton(onClick = { images = id }) { Text("Images") }
                         "inventory" -> TextButton(onClick = { edit = EditRequest("Adjust ${row.title()}", "/api/admin/inventory/$id/adjust", "POST", listOf(choice("mode", "adjust", "set"), number("change", "0"), text("reason", true), text("note"))) }) { Text("Adjust stock") }

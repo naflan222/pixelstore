@@ -36,8 +36,7 @@ class AdminViewModel(application: Application): AndroidViewModel(application) {
     init { viewModelScope.launch {
         if (api.vault.token() != null) operation {
             api.verify()
-            if (pendingOrder != null) readOrder(pendingOrder!!) else readList()
-            app.registerPhone { message.value = it }
+            loadSession()
         }
     } }
     private suspend fun operation(task: suspend () -> Unit) = gate.withLock {
@@ -52,8 +51,28 @@ class AdminViewModel(application: Application): AndroidViewModel(application) {
     }
     fun login(username: String, password: String, done: () -> Unit) = work {
         api.login(username, password); done()
-        if (pendingOrder != null) readOrder(pendingOrder!!) else readList()
-        app.registerPhone { message.value = it }
+        loadSession()
+    }
+    private suspend fun loadSession() {
+        if (api.isOwner) {
+            if (pendingOrder != null) readOrder(pendingOrder!!) else readList()
+            app.registerPhone { message.value = it }
+        } else {
+            pendingOrder = null
+            settingsDirty.value = false
+            detail.value = null
+            data.value = JSONObject()
+            module.value = codModule
+            currentPage = 1
+            query = ""
+            filters = emptyMap()
+            readList()
+        }
+    }
+    fun verifySession() = work {
+        val wasOwner = api.isOwner
+        api.verify()
+        if (wasOwner != api.isOwner) loadSession()
     }
     fun logout() = work {
         api.logout(); kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { java.io.File(app.cacheDir, "documents").deleteRecursively() }; data.value = JSONObject(); detail.value = null; message.value = "Signed out."
@@ -93,7 +112,7 @@ class AdminViewModel(application: Application): AndroidViewModel(application) {
             result
         } else api.request("/api/admin/${selected.endpoint}?$qs")
         if (selected.endpoint == "settings") { currency.value = result.optJSONObject("settings")?.display("currency").orEmpty().ifBlank { "LKR" }; currencyLoaded = true }
-        if (!currencyLoaded) { currency.value = api.request("/api/admin/settings").getJSONObject("settings").display("currency").ifBlank { "LKR" }; currencyLoaded = true }
+        if (!currencyLoaded && selected != codModule) { currency.value = api.request("/api/admin/settings").getJSONObject("settings").display("currency").ifBlank { "LKR" }; currencyLoaded = true }
         if (module.value == selected) data.value = result
     }
     fun load() { viewModelScope.launch { operation { readList() } } }
@@ -105,6 +124,7 @@ class AdminViewModel(application: Application): AndroidViewModel(application) {
         if(fromOtherModule) { currentPage = 1; query = ""; filters = emptyMap(); orderListIndex = 0; orderListOffset = 0; readList() }
     }
     fun openOrder(id: Long) {
+        if (signedIn.value && !api.isOwner) return
         if (id <= 0) return
         pendingOrder = id
         if (!signedIn.value) return

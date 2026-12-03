@@ -156,7 +156,8 @@ app.post('/api/chat', rateLimit({ windowMs: 60 * 1000, max: 20 }), async (req, r
 app.use('/api', apiRoutes);
 
 // ---- Admin API ----
-// The native app is owner-only. Headerless browser clients retain existing roles.
+// COD supports the existing admin roles in both clients. Other native modules remain owner-only.
+app.use('/api/admin/cod-shipments', require('./cod-routes'));
 app.use('/api/admin', (req, res, next) => {
   if (req.get('X-PixelHouse-Android') === '1' && req.user?.role !== 'owner')
     return res.status(req.user ? 403 : 401).json({ error: 'Owner access is required for the Android app.' });

@@ -23,6 +23,18 @@ db.exec('PRAGMA foreign_keys = ON');
 
 // ---------- Schema ----------
 db.exec(`
+CREATE TABLE IF NOT EXISTS cod_shipments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  receiver TEXT NOT NULL,
+  tracking TEXT NOT NULL,
+  tracking_key TEXT NOT NULL UNIQUE,
+  contact TEXT NOT NULL,
+  product TEXT NOT NULL DEFAULT '',
+  amount TEXT NOT NULL DEFAULT '',
+  sent TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('Pending', 'Delivered', 'Returned'))
+);
+
 CREATE TABLE IF NOT EXISTS users (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
   username      TEXT UNIQUE NOT NULL,

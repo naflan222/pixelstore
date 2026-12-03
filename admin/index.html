@@ -240,6 +240,7 @@ tr:last-child td{border-bottom:none}
     <nav>
       <a class="active" data-tab="dashboard" onclick="showTab('dashboard')"><i class="ti ti-layout-dashboard"></i> Dashboard</a>
       <a data-tab="orders" data-roles="owner,admin,order_manager" onclick="showTab('orders')"><i class="ti ti-shopping-bag"></i> Orders</a>
+      <a data-tab="cod" onclick="showTab('cod')"><i class="ti ti-truck-delivery"></i> Cash on Delivery</a>
       <a data-tab="invoices" data-roles="owner,admin,order_manager" onclick="showTab('invoices')"><i class="ti ti-file-invoice"></i> Invoice Generator</a>
       <a data-tab="products" data-roles="owner,admin,catalog_manager" onclick="showTab('products')"><i class="ti ti-packages"></i> Products</a>
       <a data-tab="categories" data-roles="owner,admin,catalog_manager" onclick="showTab('categories')"><i class="ti ti-category"></i> Categories</a>
@@ -296,6 +297,34 @@ tr:last-child td{border-bottom:none}
       </div>
 
       <!-- ORDERS -->
+      <div class="tab" id="tab-cod">
+        <div class="section-toolbar">
+          <form class="section-toolbar" style="margin-bottom:0" onsubmit="event.preventDefault(); loadCodShipments(1)">
+            <input id="codSearch" type="search" aria-label="Search shipments" placeholder="Search shipments">
+            <select id="codStatus" aria-label="Filter by delivery status" onchange="loadCodShipments(1)"><option value="">All statuses</option><option>Pending</option><option>Delivered</option><option>Returned</option></select>
+            <button class="btn btn-secondary">Search</button>
+          </form>
+          <button type="button" class="btn btn-primary" onclick="editCodShipment()">Add shipment</button>
+          <button type="button" class="btn btn-secondary" onclick="$('#codImport').click()">Import tracker records</button>
+          <input id="codImport" type="file" accept=".json,application/json" hidden onchange="importCodShipments(this)">
+        </div>
+        <form class="card" id="codEditor" hidden onsubmit="saveCodShipment(event)">
+          <h3 id="codEditorTitle">Add shipment</h3>
+          <div class="form-grid">
+            <div class="form-group"><label for="codReceiver">Receiver name</label><input id="codReceiver" name="receiver" maxlength="150" required></div>
+            <div class="form-group"><label for="codTracking">Tracking number</label><input id="codTracking" name="tracking" maxlength="100" required></div>
+            <div class="form-group"><label for="codContact">Receiver contact number</label><input id="codContact" name="contact" type="tel" maxlength="50" required></div>
+            <div class="form-group"><label for="codProduct">Product sent</label><input id="codProduct" name="product" maxlength="200"></div>
+            <div class="form-group"><label for="codAmount">COD amount</label><input id="codAmount" name="amount" type="number" min="0" max="999999999999.99" step="0.01" inputmode="decimal"></div>
+            <div class="form-group"><label for="codSent">Product sent date</label><input id="codSent" name="sent" type="date" required></div>
+            <div class="form-group"><label for="codDelivery">Delivery status</label><select id="codDelivery" name="status"><option>Pending</option><option>Delivered</option><option>Returned</option></select></div>
+          </div>
+          <div class="form-actions"><button class="btn btn-primary">Save shipment</button><button type="button" class="btn btn-secondary" onclick="$('#codEditor').hidden = true">Cancel</button></div>
+        </form>
+        <div id="codShipments"></div>
+        <div class="pagination" id="codPagination"></div>
+      </div>
+
       <div class="tab" id="tab-orders">
         <div class="search-bar">
           <input type="text" id="orderSearch" placeholder="Search by name, phone, email or order ID..." onkeyup="searchOrders(event)">
@@ -715,12 +744,13 @@ function showTab(tab) {
   $('#tab-' + tab).classList.add('active');
   $$('.sidebar nav a').forEach(a => a.classList.remove('active'));
   $$(`.sidebar nav a[data-tab="${tab}"]`).forEach(a => a.classList.add('active'));
-  const titles = { dashboard: 'Dashboard', orders: 'Orders', invoices: 'Invoice Generator', products: 'Products', categories: 'Categories', inventory: 'Inventory', users: 'Users', customers: 'Customers', analytics: 'Sales Analytics', marketing: 'Marketing', messages: 'Messages', vendors: 'Vendors', reviews: 'Reviews', notifications: 'Notifications', audit: 'Activity Log', 'admin-users': 'Admin Users', settings: 'Settings' };
+  const titles = { dashboard: 'Dashboard', orders: 'Orders', cod: 'Cash on Delivery', invoices: 'Invoice Generator', products: 'Products', categories: 'Categories', inventory: 'Inventory', users: 'Users', customers: 'Customers', analytics: 'Sales Analytics', marketing: 'Marketing', messages: 'Messages', vendors: 'Vendors', reviews: 'Reviews', notifications: 'Notifications', audit: 'Activity Log', 'admin-users': 'Admin Users', settings: 'Settings' };
   $('#pageTitle').textContent = titles[tab] || tab;
   $('#breadcrumb').textContent = 'Admin / ' + (titles[tab] || tab);
   // Load data
   if (tab === 'dashboard') loadDashboard();
   if (tab === 'orders') loadOrders();
+  if (tab === 'cod') loadCodShipments();
   if (tab === 'invoices') initOfflineInvoiceForm();
   if (tab === 'products') loadProducts();
   if (tab === 'categories') loadCategories();
@@ -744,6 +774,105 @@ function showTab(tab) {
 function toggleSidebar() {
   $('#sidebar').classList.toggle('open');
   $('#overlay').classList.toggle('show');
+}
+
+let codShipments = [];
+let codPage = 1;
+let codEditing = null;
+let codLoad = 0;
+const codPath = '/admin/cod-shipments';
+async function loadCodShipments(page = 1) {
+  const request = ++codLoad;
+  const params = new URLSearchParams({page, search: $('#codSearch').value, status: $('#codStatus').value});
+  try {
+    const data = await api(codPath + '?' + params);
+    if (request !== codLoad) return;
+    codShipments = data.shipments;
+    codPage = page;
+    const target = $('#codShipments');
+    target.replaceChildren();
+    if (!codShipments.length) target.textContent = 'No shipments found.';
+    for (const shipment of codShipments) {
+      const card = document.createElement('div');
+      card.className = 'card';
+      const heading = document.createElement('h3');
+      heading.textContent = shipment.receiver;
+      card.append(heading);
+      const details = document.createElement('dl');
+      details.className = 'form-grid';
+      for (const [label, value] of [
+        ['Tracking number', shipment.tracking], ['Receiver contact number', shipment.contact],
+        ['Product sent', shipment.product], ['COD amount', shipment.amount],
+        ['Product sent date', shipment.sent], ['Delivery status', shipment.status]
+      ]) {
+        const item = document.createElement('div');
+        const term = document.createElement('dt');
+        const description = document.createElement('dd');
+        term.textContent = label;
+        description.textContent = value || '—';
+        description.style.overflowWrap = 'anywhere';
+        item.append(term, description);
+        details.append(item);
+      }
+      const edit = document.createElement('button');
+      edit.className = 'btn btn-secondary';
+      edit.textContent = 'Edit';
+      edit.onclick = () => editCodShipment(shipment);
+      card.append(details, edit);
+      target.append(card);
+    }
+    const pagination = $('#codPagination');
+    pagination.replaceChildren();
+    for (const [label, next, enabled] of [['Previous', page - 1, page > 1], ['Next', page + 1, page < data.pages]]) {
+      if (!enabled) continue;
+      const button = document.createElement('button');
+      button.className = 'btn btn-secondary';
+      button.textContent = label;
+      button.onclick = () => loadCodShipments(next);
+      pagination.append(button);
+    }
+  } catch (error) {
+    if (request === codLoad) toast(error.message, 'error');
+  }
+}
+function editCodShipment(shipment) {
+  const form = $('#codEditor');
+  form.reset();
+  codEditing = shipment?.id ?? null;
+  $('#codEditorTitle').textContent = shipment ? 'Edit shipment' : 'Add shipment';
+  if (shipment) for (const key of ['receiver', 'tracking', 'contact', 'product', 'amount', 'sent', 'status']) {
+    form.elements.namedItem(key).value = shipment[key] ?? '';
+  }
+  form.hidden = false;
+  $('#codReceiver').focus();
+}
+async function saveCodShipment(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const submit = event.submitter || form.querySelector('button');
+  submit.disabled = true;
+  try {
+    const body = Object.fromEntries(new FormData(form));
+    if (codEditing === null) await apiPost(codPath, body);
+    else await apiPut(codPath + '/' + codEditing, body);
+    toast('Shipment saved.');
+    form.hidden = true;
+    loadCodShipments(codEditing === null ? 1 : codPage);
+  } catch (error) { toast(error.message, 'error'); }
+  finally { submit.disabled = false; }
+}
+async function importCodShipments(input) {
+  const file = input.files[0];
+  input.value = '';
+  if (!file) return;
+  try {
+    if (file.size > 1024 * 1024) throw new Error('Choose a tracker export under 1 MB.');
+    const rows = JSON.parse(await file.text());
+    if (!Array.isArray(rows)) throw new Error('Choose a Pixelhouse COD tracker export.');
+    const result = await apiPost(codPath + '/import', { shipments: rows });
+    toast(result.imported + ' shipments imported. ' + result.skipped + ' duplicates skipped.');
+    loadCodShipments(1);
+  } catch (error) { toast(error.message, 'error'); }
 }
 
 /* ---------- DASHBOARD ---------- */

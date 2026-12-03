@@ -93,8 +93,10 @@ router.post('/import', async (req, res) => {
   const imported = await db.transaction(async tx => {
     let count = 0;
     for (const values of shipments) {
-      const result = await tx.run('INSERT INTO cod_shipments (receiver, tracking, contact, product, amount, sent, status, tracking_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (tracking_key) DO NOTHING', ...values, values[1].toLowerCase());
-      count += result.changes;
+      const trackingKey = values[1].toLowerCase();
+      if (await tx.get('SELECT id FROM cod_shipments WHERE tracking_key = ?', trackingKey)) continue;
+      const result = await tx.get('INSERT INTO cod_shipments (receiver, tracking, contact, product, amount, sent, status, tracking_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (tracking_key) DO NOTHING RETURNING id', ...values, trackingKey);
+      if (result) count++;
     }
     return count;
   });

@@ -765,7 +765,7 @@ function createHtmlHandler({ rootDir, productLookup = null, productUrlLookup = n
       }
       if (!filename.startsWith('admin/') && Date.now() < CHRISTMAS_SNOW_CUTOFF) {
         pageHtml = pageHtml.replace(/<\/head>/i,
-          `    <script defer src="/js/christmas-snow.js" data-end="${CHRISTMAS_SNOW_END}"></script>\n</head>`);
+          `    <script defer src="/js/christmas-snow.js?v=2" data-end="${CHRISTMAS_SNOW_END}"></script>\n</head>`);
       }
       const enriched = enhanceHtml(pageHtml, filename, catalogProduct, canonicalOverride);
       // Customer pages are never cached; public catalog HTML must revalidate.

@@ -10,13 +10,28 @@
   position: absolute;
   top: -12px;
   left: var(--left);
-  width: var(--size);
-  height: var(--size);
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 0 3px #4c6887;
-  opacity: 0.72;
+  color: #fff;
+  font: var(--size)/1 "Segoe UI Symbol", "DejaVu Sans", sans-serif;
+  text-shadow: 0 0 3px #4c6887;
+  opacity: 0.82;
   animation: pixelhouse-snowfall var(--duration) linear var(--delay) infinite;
+}
+
+/* Draw the lights inside each slide so they travel with the photo. */
+.pixelhouse-christmas-hero .single-hero-slide::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 23px;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 12px 11px, #fff4c6 0 1px, #ffc65e 2px 3px, #ffad4266 4px, transparent 8px),
+    radial-gradient(circle at 36px 16px, #ffdddc 0 1px, #ff6868 2px 3px, #ff555566 4px, transparent 8px),
+    radial-gradient(circle at 60px 11px, #dcffe5 0 1px, #74df9b 2px 3px, #72df9a66 4px, transparent 8px),
+    radial-gradient(ellipse 38px 19px at 36px -11px, transparent 93%, #d8bb7a 96% 99%, transparent 100%);
+  background-size: 72px 23px;
+  background-repeat: repeat-x;
 }
 
 @keyframes pixelhouse-snowfall {
@@ -33,6 +48,12 @@
 
 @media (prefers-reduced-motion: reduce), print {
   .pixelhouse-christmas-snow {
+    display: none;
+  }
+}
+
+@media print {
+  .pixelhouse-christmas-hero .single-hero-slide::after {
     display: none;
   }
 }

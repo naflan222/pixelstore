@@ -455,7 +455,7 @@ function enhanceHtml(html, filename, catalogProduct = null, canonicalOverride = 
 
   output = output.replace(/style\.css\?v=[^"']+/g, 'style.css?v=20261123.1');
   output = output.replace(/js\/api-client\.js\?v=[^"']+/g, 'js/api-client.js?v=20261209.1');
-  if (!output.includes('/css/promotions.css?')) output = output.replace(/<\/head>/i, '    <link rel="stylesheet" href="/css/promotions.css?v=20261115.1">\n</head>');
+  if (!output.includes('/css/promotions.css?')) output = output.replace(/<\/head>/i, '    <link rel="stylesheet" href="/css/promotions.css?v=20261209.1">\n</head>');
   output = output.replace(/<\/head>/i, `${seoTags}\n  </head>`);
 
   // Old template pages contained invented review counts and comments. Product

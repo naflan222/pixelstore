@@ -14,3 +14,22 @@
 .bundle-description { white-space: pre-line; }
 
 body:has(.pixelhouse-promotion[open]) .pwa-install-alert { visibility: hidden; }
+
+/* Readable totals and supporting text on the existing dark checkout cards. */
+[theme-color=dark] .checkout-savings,
+[theme-color=dark] .billing-layout > [role="status"],
+[theme-color=dark] .cart-amount-area details,
+[theme-color=dark] .cart-amount-area details p,
+[theme-color=dark] .cart-table table a.product-title span,
+[theme-color=dark] .coupon-card p,
+[theme-color=dark] .shipping-method-choose-card label {
+  color: #d5d9ef;
+}
+
+[theme-color=dark] .coupon-card .form-control::placeholder {
+  color: #b8bfdc;
+}
+
+[theme-color=dark] .cart-amount-area details .btn-outline-primary:not(:hover):not(:active) {
+  color: #c9c5ff;
+}

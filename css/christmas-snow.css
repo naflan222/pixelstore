@@ -1,0 +1,38 @@
+.pixelhouse-christmas-snow {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.pixelhouse-christmas-snow span {
+  position: absolute;
+  top: -12px;
+  left: var(--left);
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 3px #4c6887;
+  opacity: 0.72;
+  animation: pixelhouse-snowfall var(--duration) linear var(--delay) infinite;
+}
+
+@keyframes pixelhouse-snowfall {
+  to {
+    transform: translate(18px, calc(100vh + 24px));
+  }
+}
+
+@media (max-width: 600px) {
+  .pixelhouse-christmas-snow span:nth-child(n + 13) {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce), print {
+  .pixelhouse-christmas-snow {
+    display: none;
+  }
+}

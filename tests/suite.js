@@ -842,16 +842,12 @@ async function defineSuite(t, ctx) {
     assert.equal(stats.data.unread_messages, 0);
   });
 
-  await t.test('vendor applications', async () => {
-    let r = await bob.post('/api/vendor/apply', { account_type: 'individual', store_name: 'Bob Store', location: 'Lahore', mobile: '0300' });
-    assert.equal(r.status, 200);
-    r = await owner.get('/api/admin/vendors');
-    const app = r.data.vendors.find((v) => v.store_name === 'Bob Store');
-    assert.ok(app);
-    r = await owner.put(`/api/admin/vendors/${app.id}/status`, { status: 'maybe' });
-    assert.equal(r.status, 400);
-    r = await owner.put(`/api/admin/vendors/${app.id}/status`, { status: 'approved' });
-    assert.equal(r.status, 200);
+  await t.test('vendor applications are closed', async () => {
+    const r = await bob.post('/api/vendor/apply', { account_type: 'individual', store_name: 'Bob Store', location: 'Lahore', mobile: '0300' });
+    assert.equal(r.status, 410);
+    const history = await owner.get('/api/admin/vendors');
+    assert.equal(history.status, 200);
+    assert.ok(!history.data.vendors.some(v => v.store_name === 'Bob Store'));
   });
 
   await t.test('admin notifications read flow', async () => {

@@ -9,6 +9,9 @@ const { productPath } = require('./product-urls');
 const goproBuyingPages = require('./gopro-buying-pages');
 
 const SITE_URL = 'https://pixelhouse.lk';
+// December 26, 2026 at 8:00 a.m. in Sri Lanka.
+const CHRISTMAS_SNOW_END = '2026-12-26T02:30:00Z';
+const CHRISTMAS_SNOW_CUTOFF = Date.parse(CHRISTMAS_SNOW_END);
 const GA4_MEASUREMENT_ID = 'G-JJWCEW1DGE';
 const DEFAULT_IMAGE = `${SITE_URL}/img/icons/icon-512x512.png`;
 
@@ -759,6 +762,10 @@ function createHtmlHandler({ rootDir, productLookup = null, productUrlLookup = n
         const hasFilters = Object.keys(req.query).some(key => key.startsWith('camera_') && req.query[key]);
         if (goProProducts && !hasFilters) pageHtml = renderGoProCards(pageHtml, await goProProducts(activePage));
         pageHtml = renderGoProPagination(pageHtml, activePage, maxCategoryPage, req.originalUrl || req.url);
+      }
+      if (!filename.startsWith('admin/') && Date.now() < CHRISTMAS_SNOW_CUTOFF) {
+        pageHtml = pageHtml.replace(/<\/head>/i,
+          `    <script defer src="/js/christmas-snow.js" data-end="${CHRISTMAS_SNOW_END}"></script>\n</head>`);
       }
       const enriched = enhanceHtml(pageHtml, filename, catalogProduct, canonicalOverride);
       // Customer pages are never cached; public catalog HTML must revalidate.

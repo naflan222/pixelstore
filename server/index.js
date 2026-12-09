@@ -199,6 +199,8 @@ const legacyStorefrontRedirects = new Map([
   ['/blog-grid.html', '/'],
   ['/blog-details.html', '/'],
   ['/vendor-shop.html', '/products'],
+  ['/become-vendor', '/products'],
+  ['/vendors', '/products'],
   ['/checkout-credit-card.html', '/checkout-payment'],
   ['/checkout-paypal.html', '/checkout-payment'],
 ]);

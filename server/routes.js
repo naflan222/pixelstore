@@ -729,17 +729,10 @@ router.get('/orders/:id/invoice', async (req, res) => {
   sendInvoice(res, order, items);
 });
 
-/* ---------------- VENDOR / CONTACT / NOTIFICATIONS / REVIEWS ---------------- */
+/* ---------------- CONTACT / NOTIFICATIONS / REVIEWS ---------------- */
 
-router.post('/vendor/apply', requireAuth, async (req, res) => {
-  const { account_type, store_name, location, mobile } = req.body || {};
-  if (!account_type || !store_name || !location || !mobile)
-    return res.status(400).json({ error: 'Account type, store name, location and mobile are required.' });
-  const application = await db.insert('INSERT INTO vendor_applications (user_id, account_type, store_name, location, mobile) VALUES (?, ?, ?, ?, ?)',
-    req.user.id, account_type, store_name, location, mobile);
-  await notify(req.user.id, 'Vendor application received', `Your application for "${store_name}" is under review.`, 'vendor');
-  await createAdminNotification({ type: 'vendor', title: 'New vendor application', body: 'A vendor application needs review.', entityType: 'vendor_application', entityId: application.id });
-  res.json({ ok: true });
+router.post('/vendor/apply', (_req, res) => {
+  res.status(410).json({ error: 'Vendor applications are closed.' });
 });
 
 router.post('/contact', contactLimiter, async (req, res) => {

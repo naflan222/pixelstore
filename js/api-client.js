@@ -1103,27 +1103,6 @@
       } catch (_) {}
     },
 
-    'become-vendor.html': function () {
-      const form = $('form');
-      if (!form) return;
-      form.removeAttribute('action');
-      form.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        if (!requireLogin()) return;
-        if (!$('#acceptTerms').checked) { alertBox(form, 'Please accept the terms & conditions.'); return; }
-        const type = $('#personal').checked ? 'personal' : 'business';
-        try {
-          await post('/vendor/apply', {
-            account_type: type,
-            store_name: $('#username').value.trim(),
-            location: $('#location').value.trim(),
-            mobile: $('#mobileNumber').value.trim(),
-          });
-          alertBox(form, 'Application submitted! We will review it shortly.', 'success');
-        } catch (err) { alertBox(form, err.message); }
-      });
-    },
-
     'contact.html': function () {
       const form = $('form');
       if (!form) return;

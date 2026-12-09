@@ -60,7 +60,9 @@ test('sqlite -> postgres migration round-trip', async (t) => {
   await owner.put(`/api/admin/orders/${placed.data.order_id}/status`, { status: 'shipped', note: 'migrated later' });
   await bob.post('/api/products/domeport/reviews', { rating: 4, comment: 'Migration review' });
   await guest.post('/api/contact', { name: 'G', email: 'g@x.com', message: 'Migration hello' });
-  await bob.post('/api/vendor/apply', { account_type: 'business', store_name: 'Mig Store', location: 'Khi', mobile: '1' });
+  const historicalVendor = await db.get('SELECT id FROM users WHERE username = ?', 'migbob');
+  await db.insert('INSERT INTO vendor_applications (user_id, account_type, store_name, location, mobile) VALUES (?, ?, ?, ?, ?)',
+    historicalVendor.id, 'business', 'Mig Store', 'Khi', '1');
   await owner.post('/api/admin/promotional-banners', { image: 'img/bg-img/1.jpg', title: 'Mig Sale' });
   const forgot = await guest.post('/api/auth/forgot-password', { email: 'migbob@example.com' });
   assert.match(forgot.data.dev_code, /^\d{6}$/); // left valid on purpose

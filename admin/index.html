@@ -250,7 +250,6 @@ tr:last-child td{border-bottom:none}
       <a data-tab="analytics" data-roles="owner,admin,order_manager" onclick="showTab('analytics')"><i class="ti ti-chart-line"></i> Analytics</a>
       <a data-tab="marketing" data-roles="owner,admin,catalog_manager" onclick="showTab('marketing')"><i class="ti ti-speakerphone"></i> Marketing</a>
       <a data-tab="messages" data-roles="owner,admin,support" onclick="showTab('messages')"><i class="ti ti-mail"></i> Messages</a>
-      <a data-tab="vendors" onclick="showTab('vendors')"><i class="ti ti-building-store"></i> Vendors</a>
       <a data-tab="reviews" onclick="showTab('reviews')"><i class="ti ti-star"></i> Reviews</a>
       <a data-tab="notifications" onclick="showTab('notifications')"><i class="ti ti-bell"></i> Notifications <span class="badge badge-danger" id="notificationUnread" style="margin-left:auto;display:none"></span></a>
       <a data-tab="audit" data-roles="owner,admin" onclick="showTab('audit')"><i class="ti ti-history"></i> Activity Log</a>
@@ -483,18 +482,6 @@ tr:last-child td{border-bottom:none}
         </div>
       </div>
 
-      <!-- VENDORS -->
-      <div class="tab" id="tab-vendors">
-        <div class="card">
-          <div class="table-wrap">
-            <table>
-              <thead><tr><th>#</th><th>Store Name</th><th>Type</th><th>Location</th><th>Mobile</th><th>Applicant</th><th>Status</th><th>Actions</th></tr></thead>
-              <tbody id="vendorsBody"></tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-
       <!-- REVIEWS -->
       <div class="tab" id="tab-reviews">
         <div class="card">
@@ -569,7 +556,6 @@ tr:last-child td{border-bottom:none}
               <div class="form-grid">
                 <div class="form-group"><label class="form-switch" for="settingOrderNotifications"><input id="settingOrderNotifications" name="order_notifications" type="checkbox"> New order notifications</label></div>
                 <div class="form-group"><label class="form-switch" for="settingLowStockNotifications"><input id="settingLowStockNotifications" name="low_stock_notifications" type="checkbox"> Low stock notifications</label></div>
-                <div class="form-group"><label class="form-switch" for="settingVendorNotifications"><input id="settingVendorNotifications" name="vendor_notifications" type="checkbox"> Vendor application notifications</label></div>
               </div>
             </section>
             <div class="form-actions"><button class="btn btn-primary" id="saveSettingsButton" type="submit"><i class="ti ti-device-floppy"></i> Save Settings</button></div>
@@ -744,7 +730,7 @@ function showTab(tab) {
   $('#tab-' + tab).classList.add('active');
   $$('.sidebar nav a').forEach(a => a.classList.remove('active'));
   $$(`.sidebar nav a[data-tab="${tab}"]`).forEach(a => a.classList.add('active'));
-  const titles = { dashboard: 'Dashboard', orders: 'Orders', cod: 'Cash on Delivery', invoices: 'Invoice Generator', products: 'Products', categories: 'Categories', inventory: 'Inventory', users: 'Users', customers: 'Customers', analytics: 'Sales Analytics', marketing: 'Marketing', messages: 'Messages', vendors: 'Vendors', reviews: 'Reviews', notifications: 'Notifications', audit: 'Activity Log', 'admin-users': 'Admin Users', settings: 'Settings' };
+  const titles = { dashboard: 'Dashboard', orders: 'Orders', cod: 'Cash on Delivery', invoices: 'Invoice Generator', products: 'Products', categories: 'Categories', inventory: 'Inventory', users: 'Users', customers: 'Customers', analytics: 'Sales Analytics', marketing: 'Marketing', messages: 'Messages', reviews: 'Reviews', notifications: 'Notifications', audit: 'Activity Log', 'admin-users': 'Admin Users', settings: 'Settings' };
   $('#pageTitle').textContent = titles[tab] || tab;
   $('#breadcrumb').textContent = 'Admin / ' + (titles[tab] || tab);
   // Load data
@@ -760,7 +746,6 @@ function showTab(tab) {
   if (tab === 'analytics') loadAnalytics();
   if (tab === 'marketing') loadMarketing();
   if (tab === 'messages') loadMessages();
-  if (tab === 'vendors') loadVendors();
   if (tab === 'reviews') loadReviews();
   if (tab === 'notifications') loadNotifications(1);
   if (tab === 'audit') loadAuditLogs();
@@ -888,7 +873,6 @@ async function loadDashboard() {
       { icon: 'ti-packages', bg: 'rgba(98,90,250,.15)', color: '#625AFA', val: d.products, lbl: 'Products' },
       { icon: 'ti-alert-triangle', bg: 'rgba(239,68,68,.15)', color: statColors.red, val: d.out_of_stock, lbl: 'Out of Stock' },
       { icon: 'ti-package', bg: 'rgba(245,158,11,.15)', color: statColors.yellow, val: d.low_stock, lbl: 'Low Stock (<10)' },
-      { icon: 'ti-building-store', bg: 'rgba(34,197,94,.15)', color: statColors.green, val: d.vendor_applications, lbl: 'Vendor Applications' },
     ];
     $('#statsGrid').innerHTML = stats.map(s => `
       <div class="stat-card">
@@ -1695,36 +1679,6 @@ function viewMessage(id) {
   }
 }
 
-/* ---------- VENDORS ---------- */
-async function loadVendors() {
-  try {
-    const data = await api('/admin/vendors');
-    $('#vendorsBody').innerHTML = data.vendors.map(v => `
-      <tr>
-        <td>#${v.id}</td>
-        <td style="font-weight:600">${esc(v.store_name)}</td>
-        <td>${esc(v.account_type)}</td>
-        <td style="font-size:12px">${esc(v.location)}</td>
-        <td style="font-size:12px">${esc(v.mobile)}</td>
-        <td style="font-size:12px">${esc(v.username || 'N/A')} ${v.email ? '(' + esc(v.email) + ')' : ''}</td>
-        <td><span class="badge badge-${v.status}">${v.status}</span></td>
-        <td style="white-space:nowrap">
-          <button class="btn btn-green btn-sm" onclick="updateVendorStatus(${v.id},'approved')"><i class="ti ti-check"></i></button>
-          <button class="btn btn-danger btn-sm" onclick="updateVendorStatus(${v.id},'rejected')"><i class="ti ti-x"></i></button>
-        </td>
-      </tr>
-    `).join('') || '<tr><td colspan="8" class="empty">No vendor applications</td></tr>';
-  } catch (err) { toast(err.message, 'error'); }
-}
-
-async function updateVendorStatus(id, status) {
-  try {
-    await apiPut('/admin/vendors/' + id + '/status', { status });
-    toast('Vendor application ' + status);
-    loadVendors();
-  } catch (err) { toast(err.message, 'error'); }
-}
-
 /* ---------- REVIEWS ---------- */
 async function loadReviews() {
   try {
@@ -1888,7 +1842,7 @@ const settingsFields = {
   store_name: 'settingStoreName', currency: 'settingCurrency', store_email: 'settingStoreEmail', store_phone: 'settingStorePhone', store_open: 'settingStoreOpen',
   cash_enabled: 'settingCashEnabled', bank_enabled: 'settingBankEnabled', shipping_fee: 'settingShippingFee',
   standard_delivery_enabled: 'settingStandardDelivery', express_delivery_enabled: 'settingExpressDelivery', order_notifications: 'settingOrderNotifications',
-  low_stock_notifications: 'settingLowStockNotifications', vendor_notifications: 'settingVendorNotifications'
+  low_stock_notifications: 'settingLowStockNotifications'
 };
 
 function settingsState(message, type = 'info') {

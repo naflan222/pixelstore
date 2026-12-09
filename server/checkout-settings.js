@@ -1,5 +1,5 @@
 // One source for the delivery choices shown to customers and charged at checkout.
-function checkoutSettings(row) {
+function checkoutSettings(row, campaign = null) {
   let delivery = [];
   let payments = [];
   try { delivery = JSON.parse(row && row.delivery_options || '[]'); } catch (_) {}
@@ -22,11 +22,12 @@ function checkoutSettings(row) {
     const rawFee = method === 'standard' ? row.shipping_fee : configured.fee;
     const fee = Number(rawFee);
     if (rawFee === null || rawFee === undefined || !Number.isFinite(fee) || fee < 0) return [];
-    return [{ method, label, fee: Math.round(fee * 100) / 100 }];
+    return [{ method, label, fee: campaign ? 0 : Math.round(fee * 100) / 100 }];
   });
   return {
     store_open: Boolean(row && row.store_status === 'open'),
     delivery_options: options,
+    offer_id: campaign?.id || null,
     payment_methods: payments.filter(method => ['cash', 'bank'].includes(method)),
   };
 }

@@ -53,7 +53,10 @@ function makeSession(base) {
   };
 }
 
-async function withServer(t, env, fn) {
+async function withServer(t, env, fn, { offerClock = () => Date.parse('2027-01-01T00:00:00Z') } = {}) {
+  const christmas = require('../server/christmas-offer');
+  const activeOffer = christmas.activeOffer;
+  t.mock.method(christmas, 'activeOffer', () => activeOffer(offerClock()));
   Object.assign(process.env, env);
   // eslint-disable-next-line global-require
   const { start } = require('../server/index.js');

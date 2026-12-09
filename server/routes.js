@@ -9,6 +9,7 @@ const { emailEnabled, describeConfig, sendOtpEmail, sendOrderConfirmationEmail }
 const { createAdminNotification } = require('./admin-notifications');
 const { sendInvoice, invoiceNumberFor, buildInvoiceModel, renderPdf } = require('./invoice');
 const { rateLimit } = require('./security');
+const christmas = require('./christmas-offer');
 const { checkoutSettings } = require('./checkout-settings');
 const { CATEGORY_PRODUCTS_FROM, CATEGORY_PRODUCT_MATCH, CATEGORY_PAGE_SIZE } = require('./catalog-category');
 
@@ -443,7 +444,8 @@ router.get('/products/:slug', async (req, res) => {
 
 router.get('/promotions', async (_req, res) => {
   res.set('Cache-Control', 'no-store');
-  res.json({ promotions: await require('./promotions').listPromotions(db, true) });
+  const promotions = await require('./promotions').listPromotions(db, true);
+  res.json({ promotions, christmas_offer: christmas.activeOffer() });
 });
 
 router.get('/promotional-banners', async (req, res) => {
@@ -458,12 +460,14 @@ router.get('/promotional-banners', async (req, res) => {
 router.post('/coupons/validate', async (req, res) => {
   const items = await cartItems(req);
   if (!items.length) return res.status(400).json({ error: 'Your cart is empty.' });
-  const subtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const pricing = christmas.merchandisePricing(items, christmas.activeOffer());
   const { code, coupon, error } = await couponForCode(req.body && req.body.code);
   if (error) return res.status(400).json({ error });
-  const result = couponDiscount(coupon, subtotal);
+  const result = couponDiscount(coupon, pricing.merchandise_total);
   if (result.error) return res.status(400).json({ error: result.error });
-  res.json({ valid: true, code, discount_amount: result.amount, subtotal, total: subtotal - result.amount });
+  res.set('Cache-Control', 'no-store');
+  res.json({ valid: true, code, discount_amount: result.amount, ...pricing,
+    total: (christmas.toCents(pricing.merchandise_total) - christmas.toCents(result.amount)) / 100 });
 });
 
 /* ---------------- CART (works for guests AND logged-in users) ---------------- */
@@ -481,8 +485,13 @@ router.get('/cart', async (req, res) => {
     SELECT c.id AS cart_id, c.quantity, p.id, p.slug, p.url_slug, p.name, p.price, p.old_price, p.image
     FROM carts c JOIN products p ON p.id = c.product_id
     WHERE ${w.sql}`, w.param);
-  const subtotal = items.reduce((s, i) => s + i.price * i.quantity, 0);
-  res.json({ items: items.map(item => ({ ...item, url_path: item.url_slug ? '/product/' + item.url_slug : null })), subtotal });});
+  const pricing = christmas.merchandisePricing(items, christmas.activeOffer());
+  res.set('Cache-Control', 'private, no-store');
+  res.json({
+    items: items.map(item => ({ ...item, url_path: item.url_slug ? '/product/' + item.url_slug : null })),
+    ...pricing,
+  });
+});
 
 router.post('/cart', async (req, res) => {
   const { product_id, quantity = 1 } = req.body || {};
@@ -580,11 +589,16 @@ router.delete('/wishlist/:id', async (req, res) => {
 
 router.get('/checkout-settings', async (_req, res) => {
   res.set('Cache-Control', 'no-store');
-  res.json(checkoutSettings(await db.get('SELECT * FROM store_settings WHERE id = 1')));
+  const row = await db.get('SELECT * FROM store_settings WHERE id = 1');
+  res.json(checkoutSettings(row, christmas.activeOffer()));
 });
 
+function checkoutChanged(message = 'Your checkout total changed. Please review it before placing your order.') {
+  return Object.assign(new Error(message), { code: 'CHECKOUT_CHANGED' });
+}
+
 router.post('/orders', async (req, res) => {
-  const { full_name, email, phone, address, shipping_method = 'standard', payment_method = 'cash', coupon_code } = req.body || {};
+  const { full_name, email, phone, address, shipping_method = 'standard', payment_method = 'cash', coupon_code, checkout_quote } = req.body || {};
   const paymentMethod = String(payment_method).trim().toLowerCase();
   if (!full_name || !email || !phone || !address)
     return res.status(400).json({ error: 'Full name, email, phone and address are required.' });
@@ -598,65 +612,75 @@ router.post('/orders', async (req, res) => {
     return res.status(400).json({ error: 'This payment method is not currently available.' });
 
   const w = cartWhere(req);
-  const items = await cartItems(req);
-  if (items.length === 0) return res.status(400).json({ error: 'Your cart is empty.' });
-
-  const subtotal = items.reduce((s, i) => s + i.price * i.quantity, 0);
-
   try {
     const order = await db.transaction(async (tx) => {
-      const settings = checkoutSettings(await tx.get(
-        `SELECT * FROM store_settings WHERE id = 1${db.forUpdate()}`));
-      if (!settings.store_open) throw new Error('The store is currently closed. Please try again later.');
-      const delivery = settings.delivery_options.find(option => option.method === shipping_method);
-      if (!delivery) throw new Error('This delivery method is no longer available. Please return to checkout.');
-      if (!settings.payment_methods.includes(paymentMethod))
-        throw new Error('This payment method is not currently available.');
-      const shippingFee = delivery.fee;
+      const row = await tx.get(`SELECT * FROM store_settings WHERE id = 1${db.forUpdate()}`);
+      const items = await cartItems(req, tx);
+      if (!items.length) throw new Error('Your cart is empty.');
       // CONCURRENCY: lock the product rows first (FOR UPDATE on PostgreSQL;
       // SQLite transactions are fully serialised by the engine queue), then
       // validate stock against the LOCKED rows — two simultaneous checkouts
       // can no longer both pass validation for the last unit.
       const placeholders = items.map(() => '?').join(',');
       const locked = await tx.all(
-        `SELECT id, stock, status FROM products WHERE id IN (${placeholders})${db.forUpdate()}`,
+        `SELECT id, stock, status, price FROM products WHERE id IN (${placeholders})${db.forUpdate()}`,
         ...items.map((i) => i.id)
       );
-      const stockById = new Map(locked.map((p) => [Number(p.id), Number(p.stock)]));
-      const activeIds = new Set(locked.filter(p => p.status === 'active').map(p => Number(p.id)));
-      for (const i of items) {
-        if (!activeIds.has(Number(i.id))) throw new Error(`${i.name} is no longer available. Please remove it from your cart.`);
-        if ((stockById.get(Number(i.id)) ?? 0) < i.quantity)
-          throw new Error(`Not enough stock for ${i.name}.`);
-      }
+      const products = new Map(locked.map(product => [Number(product.id), product]));
+      const pricedItems = items.map(item => {
+        const product = products.get(Number(item.id));
+        if (product?.status !== 'active') throw new Error(`${item.name} is no longer available. Please remove it from your cart.`);
+        if (Number(product.stock) < item.quantity) throw new Error(`Not enough stock for ${item.name}.`);
+        return { ...item, price: Number(product.price) };
+      });
 
-      // Resolve and consume the coupon in the same transaction as stock and order creation.
-      let coupon = null;
-      let discountAmount = 0;
+      let coupon;
       let code = '';
       if (coupon_code !== undefined && String(coupon_code).trim()) {
         const resolved = await couponForCode(coupon_code, tx);
-        if (resolved.error) throw new Error(resolved.error);
-        const discount = couponDiscount(resolved.coupon, subtotal);
-        if (discount.error) throw new Error(discount.error);
+        if (resolved.error) throw checkout_quote ? checkoutChanged(resolved.error) : new Error(resolved.error);
         coupon = resolved.coupon;
-        discountAmount = discount.amount;
         code = resolved.code;
+      }
+
+      const campaign = christmas.activeOffer();
+      const settings = checkoutSettings(row, campaign);
+      if (!settings.store_open) throw new Error('The store is currently closed. Please try again later.');
+      const delivery = settings.delivery_options.find(option => option.method === shipping_method);
+      if (!delivery) {
+        const message = 'This delivery method is no longer available. Please choose another.';
+        throw checkout_quote ? checkoutChanged(message) : new Error(message);
+      }
+      if (!settings.payment_methods.includes(paymentMethod))
+        throw new Error('This payment method is not currently available.');
+      const shippingFee = delivery.fee;
+      const pricing = christmas.merchandisePricing(pricedItems, campaign);
+      const couponResult = coupon ? couponDiscount(coupon, pricing.merchandise_total) : { amount: 0 };
+      if (couponResult.error) throw checkout_quote ? checkoutChanged(couponResult.error) : new Error(couponResult.error);
+      const discountCents = christmas.toCents(pricing.christmas_discount) + christmas.toCents(couponResult.amount);
+      const discountAmount = discountCents / 100;
+      const totalCents = christmas.toCents(pricing.subtotal) - discountCents + christmas.toCents(shippingFee);
+      if (checkout_quote !== undefined &&
+          (checkout_quote?.offer_id !== pricing.offer_id || checkout_quote?.total_cents !== totalCents)) {
+        throw checkoutChanged();
+      }
+      const total = totalCents / 100;
+      if (coupon) {
         const used = await tx.run(`UPDATE coupons SET usage_count = usage_count + 1, updated_at = ?
           WHERE id = ? AND is_active = 1 AND (usage_limit IS NULL OR usage_count < usage_limit)`,
-          db.utcNow(), coupon.id);
-        if (used.changes !== 1) throw new Error('This coupon has reached its usage limit.');      }
-      const total = subtotal - discountAmount + shippingFee;
+        db.utcNow(), coupon.id);
+        if (used.changes !== 1) throw new Error('This coupon has reached its usage limit.');
+      }
       const info = await tx.insert(`INSERT INTO orders
         (user_id, guest_id, full_name, email, phone, address, shipping_method, payment_method, subtotal, shipping_fee, discount_amount, coupon_code, total)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         req.user ? req.user.id : null, req.user ? null : req.guestId,
         String(full_name).trim(), String(email).trim().toLowerCase(), String(phone).trim(), String(address).trim(), shipping_method, paymentMethod,
-        subtotal, shippingFee, discountAmount, code, total);
+        pricing.subtotal, shippingFee, discountAmount, code, total);
       const orderId = info.id;
       await tx.run(`INSERT INTO payments (order_id, payment_method, payment_status, amount_paid)
         VALUES (?, ?, 'pending', 0)`, orderId, paymentMethod);
-      for (const i of items) {
+      for (const i of pricedItems) {
         await tx.run('INSERT INTO order_items (order_id, product_id, name, price, quantity) VALUES (?, ?, ?, ?, ?)',
           orderId, i.id, i.name, i.price, i.quantity);
         // Atomic conditional decrement: the final correctness net — even if a
@@ -668,7 +692,7 @@ router.post('/orders', async (req, res) => {
       await tx.run(`DELETE FROM carts WHERE ${w.sql}`, w.param);
       if (req.user) await notify(req.user.id, `Order #${orderId} placed`, `Total Rs. ${total.toLocaleString()} via ${paymentMethod}.`, 'order', tx);
       await createAdminNotification({ type: 'order', title: `New order #${orderId}`, body: 'A new order has been placed.', entityType: 'order', entityId: orderId }, tx);
-      return { orderId, total, discountAmount, shippingFee };
+      return { orderId, total, discountAmount, shippingFee, pricing, pricedItems };
     });
 
     // Hand the customer the invoice number and download link up front, so the
@@ -680,9 +704,10 @@ router.post('/orders', async (req, res) => {
       order_id: order.orderId,
       total: order.total,
       discount_amount: order.discountAmount,
-      subtotal,
+      subtotal: order.pricing.subtotal,
+      christmas_discount: order.pricing.christmas_discount,
       shipping_fee: order.shippingFee,
-      items: items.map(({ id, name, price, quantity }) => ({ id, name, price, quantity })),
+      items: order.pricedItems.map(({ id, name, price, quantity }) => ({ id, name, price, quantity })),
       invoice_number: invoice.number,
       invoice_file: `PixelHouse-Invoice-${invoice.fileKey}.pdf`,
       invoice_url: `/api/orders/${order.orderId}/invoice`,
@@ -691,6 +716,7 @@ router.post('/orders', async (req, res) => {
     // Confirmation email with the invoice attached — after the response, never blocking it.
     if (emailEnabled()) emailOrderConfirmation(order.orderId);
   } catch (error) {
+    if (error.code === 'CHECKOUT_CHANGED') return res.status(409).json({ code: error.code, error: error.message });
     res.status(400).json({ error: error.message || 'Could not place order.' });
   }
 });

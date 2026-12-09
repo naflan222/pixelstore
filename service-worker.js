@@ -1,6 +1,6 @@
 'use strict';
 
-const STATIC_CACHE = 'pixelhouse-static-v35';
+const STATIC_CACHE = 'pixelhouse-static-v36';
 const APP_SHELL = [
   '/',
   '/products',
@@ -10,7 +10,7 @@ const APP_SHELL = [
   '/offline',
   '/style.css?v=20261123.1',
   '/js/product-images.js?v=20261115.5',
-  '/js/api-client.js?v=20261202.2',
+  '/js/api-client.js?v=20261209.1',
   '/js/monthly-cycle.js?v=20261109.2',
   '/img/product/camping-20261109/manual-camping-tent-3-4-people.webp',
   '/img/core-img/logo-mark-hd.png',

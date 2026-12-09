@@ -5,11 +5,15 @@ const launchKey = 'hero13-promotion-launch-20261115';
 const description = 'A GoPro HERO13 camera bundle for travel and outdoor filming.\n\nIncluded items:\n• GoPro HERO13 Black\n• Battery\n• USB-C cable\n• 50-in-1 accessories kit\n• 10 ft selfie stick\n• Waterproof case\n\nCheck the supplied camera and housing instructions before water use. Accessories and spare batteries must match the camera model. Contact PixelHouse for product and ordering support.';
 async function listPromotions(db, publicOnly = false) {
   const now = db.utcNow();
-  const rows = await db.all(`SELECT r.*, p.name, p.description, p.price, p.old_price, p.image, p.stock, p.status, p.slug, p.url_slug, p.badge, p.rating, p.rating_count
+  const rows = await db.all(`SELECT r.*, p.name, p.description, p.price, p.old_price, p.image, p.stock, p.status, p.sku, p.slug, p.url_slug, p.badge, p.rating, p.rating_count
     FROM promotions r JOIN products p ON p.id = r.product_id
     ${publicOnly ? "WHERE r.is_active = 1 AND p.status = 'active' AND (r.starts_at IS NULL OR r.starts_at <= ?) AND (r.ends_at IS NULL OR r.ends_at > ?)" : ''}
     ORDER BY r.display_order, r.id`, ...(publicOnly ? [now, now] : []));
-  return rows.map(row => ({ ...row, url_path: productPath(row) }));
+  return rows.map(({ sku, ...row }) => ({
+    ...row,
+    show_popup: publicOnly && sku === BUNDLE_SKU ? 0 : row.show_popup,
+    url_path: productPath(row),
+  }));
 }
 // One-time owner-authorized launch, protected by the same store lock as catalog imports.
 async function launch(db) {

@@ -16,7 +16,7 @@
       ...options,
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || ('Request failed (' + res.status + ')'));
+    if (!res.ok) throw Object.assign(new Error(data.error || ('Request failed (' + res.status + ')')), { code: data.code });
     return data;
   }
   const get = (p) => api(p);
@@ -25,6 +25,29 @@
   const del = (p) => api(p, { method: 'DELETE' });
 
   const money = (n) => 'Rs. ' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  function showSavings(card, pricing, couponDiscount = 0) {
+    if (!card) return;
+    let summary = card.querySelector('.checkout-savings');
+    if (!pricing.christmas_discount && !couponDiscount) {
+      summary?.remove();
+      return;
+    }
+    if (!summary) {
+      summary = document.createElement('div');
+      summary.className = 'checkout-savings px-3 pt-2 small';
+      summary.setAttribute('aria-live', 'polite');
+      card.prepend(summary);
+    }
+    const lines = ['Subtotal ' + money(pricing.subtotal)];
+    if (pricing.christmas_discount) lines.push('Christmas 5% off −' + money(pricing.christmas_discount));
+    if (couponDiscount) lines.push('Coupon −' + money(couponDiscount));
+    summary.replaceChildren(...lines.map(line => {
+      const row = document.createElement('div');
+      row.textContent = line;
+      return row;
+    }));
+  }
+
   const legacySelector = sel => sel.replace(/\[href=/g, '[data-legacy-href=');
   const $ = (sel, root) => (root || document).querySelector(sel) || (sel.includes('[href=') ? (root || document).querySelector(legacySelector(sel)) : null);
   const $$ = (sel, root) => {
@@ -507,9 +530,21 @@
     return function () {
       const btn = $('a[href="payment-success.html"]');
       if (!btn) return;
-      get('/checkout-settings').then(settings => { if (!settings.payment_methods.includes(paymentMethod)) { btn.hidden=true;const p=document.createElement('p');p.innerHTML='This payment method is currently paused. <a href="/checkout-payment">Choose cash on delivery</a>.';btn.parentNode.insertBefore(p,btn); } }).catch(() => {});
+      function showPaymentNotice(message) {
+        const notice = document.createElement('p');
+        const back = document.createElement('a');
+        back.href = '/checkout-payment';
+        back.textContent = 'Return to payment options';
+        notice.append(message + ' ', back);
+        btn.before(notice);
+      }
+      get('/checkout-settings').then(settings => {
+        if (settings.payment_methods.includes(paymentMethod)) btn.style.removeProperty('display');
+        else showPaymentNotice('This payment method is currently paused.');
+      }).catch(() => showPaymentNotice('Payment options could not be verified.'));
       btn.addEventListener('click', async (e) => {
         e.preventDefault();
+        if (btn.classList.contains('disabled')) return;
         // Billing details were validated & saved on the checkout page
         let billing = null;
         try { billing = JSON.parse(sessionStorage.getItem('guest_billing') || 'null'); } catch (_) {}
@@ -526,6 +561,12 @@
           location.href = routeHref('checkout.html');
           return;
         }
+        let quote;
+        try { quote = JSON.parse(sessionStorage.getItem('checkout_quote') || 'null'); } catch (_) {}
+        if (!quote) {
+          location.href = routeHref('checkout.html');
+          return;
+        }
         btn.classList.add('disabled');
         btn.textContent = 'Placing order...';
         try {
@@ -533,6 +574,8 @@
             ...billing,
             shipping_method: sessionStorage.getItem('shipping_method') || 'standard',
             payment_method: paymentMethod,
+            coupon_code: quote.coupon_code,
+            checkout_quote: { offer_id: quote.offer_id, total_cents: quote.total_cents },
           });
           // Count a purchase only after the order API confirms it succeeded.
           const purchase = ga4CartPayload(r.items, Math.max(0, Number(r.subtotal) - Number(r.discount_amount || 0)));
@@ -548,8 +591,15 @@
             invoice_file: r.invoice_file || '',            invoice_url: r.invoice_url || ('/api/orders/' + r.order_id + '/invoice'),
           }));
           sessionStorage.removeItem('guest_billing');
+          sessionStorage.removeItem('checkout_quote');
           location.href = routeHref(r.redirect || 'payment-success.html');
         } catch (err) {
+          if (err.code === 'CHECKOUT_CHANGED') {
+            sessionStorage.removeItem('checkout_quote');
+            sessionStorage.setItem('checkout_changed', err.message);
+            location.href = routeHref('checkout.html');
+            return;
+          }
           btn.classList.remove('disabled');
           btn.textContent = 'Try Again';
           alert(err.message);
@@ -838,7 +888,7 @@
         return;
       }
 
-      function render(items) {
+      function render({ items, ...pricing }) {
         if (!items.length) {
           tbody.innerHTML = '<tr><td colspan="4" class="text-center py-4">Your cart is empty. <a href="home.html">Shop now</a></td></tr>';
           // Hide the total bar so the stale demo number never shows on an empty cart
@@ -855,9 +905,9 @@
             '</tr>'
           )).join('');
         }
-        const subtotal = items.reduce((s, i) => s + i.price * i.quantity, 0);
+        showSavings(totalWrap, pricing);
         const totalEl = $('.cart-amount-area .cart-total');
-        if (totalEl) totalEl.textContent = subtotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        if (totalEl) totalEl.textContent = (pricing.merchandise_total ?? pricing.subtotal).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
         $$('[data-remove]', tbody).forEach((el) => el.addEventListener('click', async (e) => {
           e.preventDefault();
@@ -871,10 +921,10 @@
       }
       async function refresh() {
         data = await get('/cart');
-        render(data.items);
+        render(data);
         refreshCartBadge();
       }
-      render(data.items);
+      render(data);
     },
 
     'checkout.html': async function () {
@@ -891,7 +941,9 @@
       } : { name: '', email: '', phone: '', address: '' };
       try {
         const saved = JSON.parse(sessionStorage.getItem('guest_billing') || 'null');
-        if (!currentUser && saved) Object.assign(billing, saved);
+        if (saved) Object.assign(billing, {
+          name: saved.full_name, email: saved.email, phone: saved.phone, address: saved.address,
+        });
       } catch (_) {}
 
       // Replace the static billing card with an editable form
@@ -928,10 +980,18 @@
       if (shippingList) shippingList.style.display = 'none';
       let deliveryOptions = [];
       let checkoutReady = false;
-      let subtotal = 0;
+      let pricing;
+      let coupon = null;
+      let quoteChanged;
       try {
-        const [data, settings] = await Promise.all([get('/cart'), get('/checkout-settings')]);
-        subtotal = data.subtotal;
+        quoteChanged = sessionStorage.getItem('checkout_changed');
+        sessionStorage.removeItem('checkout_changed');
+        let [data, settings] = await Promise.all([get('/cart'), get('/checkout-settings')]);
+        if (data.offer_id !== settings.offer_id) {
+          [data, settings] = await Promise.all([get('/cart'), get('/checkout-settings')]);
+        }
+        if (data.offer_id !== settings.offer_id) throw new Error('Checkout changed while loading.');
+        pricing = data;
         deliveryOptions = settings.delivery_options;
         const radioIds = { standard: 'standardShipping', express: 'expressShipping', pickup: 'storePickup' };
         if (shippingList) {
@@ -953,6 +1013,46 @@
             err.style.display = 'block';
           }
         }
+        if (checkoutReady && data.items.length) {
+          if (quoteChanged) {
+            const notice = document.createElement('p');
+            notice.className = 'px-3 pt-2 mb-0 small';
+            notice.setAttribute('role', 'status');
+            notice.textContent = quoteChanged;
+            checkoutTotal?.before(notice);
+          }
+          const couponField = document.createElement('details');
+          couponField.className = 'px-3 pt-2';
+          couponField.innerHTML = '<summary class="small">Have a coupon?</summary><label class="small d-block">Coupon code <input class="form-control" type="text" maxlength="32"></label><button class="btn btn-sm btn-outline-primary my-1" type="button">Apply coupon</button><p class="small mb-0" role="status"></p>';
+          checkoutTotal?.append(couponField);
+          const input = couponField.querySelector('input');
+          const apply = couponField.querySelector('button');
+          const status = couponField.querySelector('p');
+          input.addEventListener('input', () => { coupon = null; status.textContent = ''; updateTotal(); });
+          apply.addEventListener('click', async () => {
+            const code = input.value.trim();
+            if (!code || apply.disabled) return;
+            apply.disabled = true;
+            input.disabled = true;
+            try {
+              const result = await post('/coupons/validate', { code });
+              if (result.offer_id !== pricing.offer_id || result.subtotal !== pricing.subtotal) {
+                sessionStorage.setItem('checkout_changed', 'Your checkout total changed. Please review it before placing your order.');
+                location.reload();
+                return;
+              }
+              coupon = result;
+              status.textContent = 'Coupon applied.';
+            } catch (error) {
+              coupon = null;
+              status.textContent = error.message;
+            } finally {
+              apply.disabled = false;
+              input.disabled = false;
+              updateTotal();
+            }
+          });
+        }
         if (!data.items.length) {
           const btn = $('.cart-amount-area .btn');
           if (btn) { btn.textContent = 'Cart is Empty'; btn.classList.add('disabled'); }
@@ -962,17 +1062,22 @@
         if (err) { err.textContent = 'Could not load checkout. Please refresh and try again.'; err.style.display = 'block'; }
       }
 
-      // Live total: subtotal + selected shipping fee, updates when user picks shipping
+      // Include the selected delivery fee in the reviewed total.
       function selectedShipping() {
         const checked = $('input[name="selector"]:checked');
         return deliveryOptions.find(option => checked && option.method === checked.value) || deliveryOptions[0];
       }
+      function totalCents(selected) {
+        const merchandise = coupon?.total ?? pricing.merchandise_total ?? pricing.subtotal;
+        return Math.round(merchandise * 100) + Math.round(selected.fee * 100);
+      }
       function updateTotal() {
         const totalEl = $('.cart-amount-area .cart-total');
         const selected = selectedShipping();
-        if (totalEl && selected) totalEl.textContent = (subtotal + selected.fee).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-        // Only reveal the total bar once it holds the REAL cart total
-        if (checkoutTotal && subtotal > 0 && checkoutReady) checkoutTotal.style.display = '';
+        if (!pricing || !selected) return;
+        if (totalEl) totalEl.textContent = (totalCents(selected) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        showSavings(checkoutTotal, pricing, coupon?.discount_amount);
+        if (checkoutTotal && pricing.items.length && checkoutReady) checkoutTotal.style.display = '';
       }
       $$('input[name="selector"]').forEach((r) => r.addEventListener('change', updateTotal));
       updateTotal();
@@ -982,11 +1087,17 @@
         btn.addEventListener('click', (e) => {
           e.preventDefault();
           if (!checkoutReady || !selectedShipping()) { alert('Checkout is currently unavailable. Please refresh or contact us.'); return; }
-          if (!subtotal) { alert('Your cart is empty.'); return; }
+          if (!pricing?.items.length) { alert('Your cart is empty.'); return; }
           const b = billingValid();
           if (!b) return; // missing name / phone / address → block
           sessionStorage.setItem('guest_billing', JSON.stringify(b));
-          sessionStorage.setItem('shipping_method', selectedShipping().method);
+          const selected = selectedShipping();
+          sessionStorage.setItem('shipping_method', selected.method);
+          sessionStorage.setItem('checkout_quote', JSON.stringify({
+            offer_id: pricing.offer_id ?? null,
+            total_cents: totalCents(selected),
+            coupon_code: coupon?.code,
+          }));
           location.href = routeHref('checkout-payment.html');
         });
       });
@@ -1864,8 +1975,6 @@
     const grid = document.getElementById('promotionsGrid');
     const shopping = isHomepage || !!grid || !!globalThis.PixelHouseRoutes?.data?.productSlug || ['products.html','catagory.html','gpproducts2.html','actioncamera.html','osmocat.html','360accesories.html','rental-services.html'].includes(page);
     if (!shopping) return;
-    const key = 'pixelhouse-promotion-session';
-    if (!grid) { try { if (sessionStorage.getItem(key) === 'shown') return; } catch (_) { if (globalThis.pixelhousePromotionShown) return; } }
     let dialog = null;
     async function refresh() {
       if (document.hidden) return;
@@ -1876,21 +1985,47 @@
           grid.innerHTML = promotions.length ? promotions.map(p => productCardHTML({ ...p, id: p.product_id })).join('') : '<p class="col-12">No promotions are available right now. <a href="/products">Browse products</a>.</p>';
           bindProductButtons(grid);
         }
-        if (dialog?.open && !promotions.some(p => p.id === Number(dialog.dataset.promotionId) && Number(p.show_popup))) dialog.close();
-        let seen = false;
-        try { seen = sessionStorage.getItem(key) === 'shown'; } catch (_) { seen = !!globalThis.pixelhousePromotionShown; }
-        if (seen || dialog) return;
-        const offer = promotions.find(p => Number(p.show_popup));
-        if (!offer || !offer.url_path || typeof HTMLDialogElement === 'undefined') return;
-        dialog = document.createElement('dialog');dialog.className = 'pixelhouse-promotion';dialog.dataset.promotionId = offer.id;
+        const christmas = data.christmas_offer;
+        const productOffer = promotions.find(p => Number(p.show_popup) && p.url_path);
+        const promotionId = christmas?.id || String(productOffer?.id || '');
+        if (dialog?.dataset.promotionId !== promotionId && dialog) {
+          dialog.close();
+          dialog.remove();
+          dialog = null;
+        }
+        if (!promotionId || dialog || typeof HTMLDialogElement === 'undefined') return;
+        const key = christmas ? 'pixelhouse-promotion-' + christmas.id : 'pixelhouse-promotion-session';
+        try { if (sessionStorage.getItem(key) === 'shown') return; } catch (_) { if (globalThis.pixelhousePromotionShown === key) return; }
+        dialog = document.createElement('dialog');
+        dialog.className = 'pixelhouse-promotion';
+        dialog.dataset.promotionId = promotionId;
         dialog.setAttribute('aria-labelledby', 'promotionPopupTitle');
-        const included = String(offer.description || '').split('Included items:')[1]?.split('\n\n')[0].split('\n').map(x => x.replace(/^[•\s]+/, '').trim()).filter(Boolean) || [];
-        dialog.innerHTML = '<button type="button" class="promotion-close" aria-label="Close promotion">×</button><p class="promotion-eyebrow">Current promotion</p><a href="' + escapeHtml(offer.url_path) + '"><img ' + pictureAttributes(offer.image, '140px') + ' alt="' + escapeHtml(offer.name) + '" width="140" height="140"></a><h2 id="promotionPopupTitle">' + escapeHtml(offer.name) + '</h2><p class="promotion-price">' + money(offer.price) + '</p>' + (included.length ? '<p class="promotion-included">Included items</p><ul>' + included.map(x => '<li>' + escapeHtml(x) + '</li>').join('') + '</ul>' : '') + '<a class="btn btn-primary w-100" href="' + escapeHtml(offer.url_path) + '">View offer</a><a class="promotion-all" href="/promotions">See all promotions</a>';
+        if (christmas) {
+          dialog.innerHTML = '<button type="button" class="promotion-close" aria-label="Close promotion">×</button><p class="promotion-eyebrow">PixelHouse Christmas offer</p><img src="/img/bg-img/christmas-offer-2026.webp" alt="" width="160" height="160"><h2 id="promotionPopupTitle">5% off + free delivery</h2><p>On every available product. Standard and express delivery are free where available.</p><p class="small">Through December 26, Sri Lanka time.</p><a class="btn btn-primary w-100" href="/products">Shop now</a>';
+        } else {
+          const included = String(productOffer.description || '').split('Included items:')[1]?.split('\n\n')[0].split('\n').map(x => x.replace(/^[•\s]+/, '').trim()).filter(Boolean) || [];
+          dialog.innerHTML = '<button type="button" class="promotion-close" aria-label="Close promotion">×</button><p class="promotion-eyebrow">Current promotion</p><a href="' + escapeHtml(productOffer.url_path) + '"><img ' + pictureAttributes(productOffer.image, '140px') + ' alt="' + escapeHtml(productOffer.name) + '" width="140" height="140"></a><h2 id="promotionPopupTitle">' + escapeHtml(productOffer.name) + '</h2><p class="promotion-price">' + money(productOffer.price) + '</p>' + (included.length ? '<p class="promotion-included">Included items</p><ul>' + included.map(x => '<li>' + escapeHtml(x) + '</li>').join('') + '</ul>' : '') + '<a class="btn btn-primary w-100" href="' + escapeHtml(productOffer.url_path) + '">View offer</a><a class="promotion-all" href="/promotions">See all promotions</a>';
+        }
         document.body.append(dialog);
         if (!grid) { const check = setInterval(() => { if (dialog.open) refresh(); }, 30000);dialog.addEventListener('close', () => clearInterval(check), { once: true }); }
         dialog.querySelector('.promotion-close').addEventListener('click', () => dialog.close());
         dialog.addEventListener('click', e => { if (e.target === dialog) { const b = dialog.getBoundingClientRect();if(e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) dialog.close(); } });
-        setTimeout(() => { if (!document.hidden) { dialog.showModal();globalThis.pixelhousePromotionShown = true;try { sessionStorage.setItem(key, 'shown'); } catch (_) {} } }, 800);
+        const pendingDialog = dialog;
+        if (christmas) {
+          const expiry = setTimeout(() => pendingDialog.close(), Math.max(0, Date.parse(christmas.ends_at) - Date.now()));
+          pendingDialog.addEventListener('close', () => clearTimeout(expiry), { once: true });
+        }
+        setTimeout(() => {
+          if (dialog !== pendingDialog || !pendingDialog.isConnected) return;
+          if (document.hidden || (christmas && Date.now() >= Date.parse(christmas.ends_at))) {
+            pendingDialog.remove();
+            dialog = null;
+            return;
+          }
+          pendingDialog.showModal();
+          globalThis.pixelhousePromotionShown = key;
+          try { sessionStorage.setItem(key, 'shown'); } catch (_) {}
+        }, 800);
       } catch (_) { if (grid && !grid.querySelector('.product-card')) grid.innerHTML = '<p class="col-12">Promotions could not be loaded. Please refresh or <a href="/products">browse products</a>.</p>'; }
     }
     await refresh();

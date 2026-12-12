@@ -90,7 +90,7 @@ test('keyword targets stay focused on relevant camera and accessory pages', () =
 test('GoPro and DJI accessory categories explain the products and keep crawlable links', () => {
   const cases = [
     ['catagory.html', 'GoPro Accessories Sri Lanka | PixelHouse', 'GoPro Accessories in Sri Lanka', 'products.html?category=GoPro%20Accessories', 'helmetstrap.html'],
-    ['gpproducts2.html', 'GoPro Mounts, Chargers &amp; Accessories Sri Lanka | PixelHouse', 'GoPro Accessories in Sri Lanka', 'products.html?category=GoPro%20Accessories', 'domeport.html'],
+    ['gpproducts2.html', 'GoPro Mounts, Chargers &amp; Accessories Sri Lanka | PixelHouse', 'GoPro Accessories in Sri Lanka – Page 2', 'products.html?category=GoPro%20Accessories', 'domeport.html'],
     ['osmocat.html', 'DJI Osmo Action Accessories Sri Lanka | PixelHouse', 'DJI Osmo Action Accessories in Sri Lanka', 'products.html?category=Osmo%20Accessories', 'osmocap.html'],
   ];
   for (const [filename, title, heading, related, product] of cases) {
@@ -661,4 +661,26 @@ test('legacy slug query redirects to the matching product and rejects unknown sl
   } finally {
     await new Promise(resolve => server.close(resolve));
   }
+});
+
+test('catalog metadata follows the canonical page number', () => {
+  for (const page of [2, 3, 5]) {
+    for (const [file, route] of [['products.html', 'products'], ['gpproducts2.html', 'gopro-accessories']]) {
+      const url = 'https://pixelhouse.lk/' + route + '?page=' + page;
+      const html = enhanceHtml(read(file), file, null, url);
+      assert.ok(html.includes('Page ' + page + '</h1>'));
+      if (route === 'products') {
+        assert.ok(html.includes('Page ' + page + ' | PixelHouse</title>'));
+        assert.ok(html.includes('content="Browse page ' + page + ' of the PixelHouse'));
+      }
+    }
+  }
+});
+
+test('offer return fees reflect the reason for the return', () => {
+  const html = enhanceHtml(read('19kit.html'), '19kit.html');
+  assert.ok(html.includes('"itemDefectReturnFees":"https://schema.org/FreeReturn"'));
+  assert.ok(html.includes('"customerRemorseReturnFees":"https://schema.org/ReturnFeesCustomerResponsibility"'));
+  assert.ok(html.includes('"merchantReturnLink":"https://pixelhouse.lk/return-policy"'));
+  assert.ok(html.includes('https://pixelhouse.lk/products?q={search_term_string}'));
 });

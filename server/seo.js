@@ -296,7 +296,7 @@ function buildSchema(meta, canonical, filename, catalogProduct = null) {
       publisher: { '@id': `${SITE_URL}/#store` },
       potentialAction: {
         '@type': 'SearchAction',
-        target: `${SITE_URL}/products.html?q={search_term_string}`,
+        target: `${SITE_URL}/products?q={search_term_string}`,
         'query-input': 'required name=search_term_string',
       },
     },
@@ -315,7 +315,9 @@ function buildSchema(meta, canonical, filename, catalogProduct = null) {
         returnPolicyCategory: 'https://schema.org/MerchantReturnFiniteReturnWindow',
         merchantReturnDays: 7,
         returnMethod: 'https://schema.org/ReturnByMail',
-        returnFees: 'https://schema.org/ReturnFeesCustomerResponsibility',
+        merchantReturnLink: SITE_URL + '/return-policy',
+        customerRemorseReturnFees: 'https://schema.org/ReturnFeesCustomerResponsibility',
+        itemDefectReturnFees: 'https://schema.org/FreeReturn',
       },
     };
     if (catalogProduct) {
@@ -412,11 +414,17 @@ function enhanceHtml(html, filename, catalogProduct = null, canonicalOverride = 
     ? goproBuyingPages.products[catalogProduct.slug] : null;
   if (meta.product && buyingCopy) Object.assign(meta, buyingCopy);
   const canonical = canonicalFor(filename, canonicalOverride);
-  if (filename === 'gpproducts2.html') {
+  if (filename === 'products.html' || filename === 'gpproducts2.html') {
     const page = Number(new URL(canonical).searchParams.get('page'));
-    if (page > 2) {
-      meta.title = `GoPro Accessories Sri Lanka, Page ${page} | PixelHouse`;
-      meta.description = `Browse page ${page} of GoPro accessories at PixelHouse Sri Lanka. Check product details, current prices and availability.`;
+    if (Number.isSafeInteger(page) && page > 1) {
+      meta.heading += ` – Page ${page}`;
+      if (filename === 'products.html') {
+        meta.title = `Cameras & Accessories Sri Lanka, Page ${page} | PixelHouse`;
+        meta.description = `Browse page ${page} of the PixelHouse Sri Lanka catalog. Compare prices and availability for cameras, accessories and camping gear.`;
+      } else if (page > 2) {
+        meta.title = `GoPro Accessories Sri Lanka, Page ${page} | PixelHouse`;
+        meta.description = `Browse page ${page} of GoPro accessories at PixelHouse Sri Lanka. Check product details, current prices and availability.`;
+      }
     }
   }
   const isIndexable = INDEXABLE_SET.has(filename) || Boolean(canonicalOverride && catalogProduct);
